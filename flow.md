@@ -42,6 +42,7 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `ml/`: `python -m sim.evaluate` | `sim/evaluate.py` | Measures the detector on made-up companies, writes `reports/evaluation.md` |
 | `client/`: `npm run dev` | `index.html` → `src/main.jsx` | Starts the web app on port 5173; `/api` calls go to port 5000 |
 | `client/`: `npm run build` | `vite.config.js` | Builds the web app into `client/dist/` |
+| GitHub: every push to `main` and every pull request | `.github/workflows/ci.yml` | Runs three jobs side by side: `server/` `npm ci` + `npm test`, `ml/` `pip install` + `pytest`, `client/` `npm ci` + `npm run build` (section 14) |
 
 `server/requests.http` is not an entry point. It is a list of requests you send to a running API.
 
@@ -441,3 +442,5 @@ npm run reminders                                src/scripts/reminders.js  (run 
 | `integration/analysis.test.js` | Gap Cards with a fake ML service, re-flag rule, failures, overview numbers |
 
 **ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_simulation.py` (a quick version of the evaluation must reach set precision and recall).
+
+**On GitHub (`.github/workflows/ci.yml`):** the same commands run on every push to `main` and on every pull request, in three parallel jobs (API tests, ML tests, web app build). The API job sets `MONGOMS_DOWNLOAD_DIR` so the MongoDB program the tests start is cached between runs. A failing job turns the README's CI badge red.
