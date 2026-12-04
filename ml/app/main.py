@@ -27,7 +27,14 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="FairView ML service", version=VERSION, lifespan=lifespan)
+# FastAPI's built-in telemetry is off: we don't export traces, and on Vercel the runtime's
+# OpenTelemetry setup switched it on and crashed every request with a 500 (D-83).
+app = FastAPI(
+    title="FairView ML service",
+    version=VERSION,
+    lifespan=lifespan,
+    telemetry={"tracing": False, "metrics": False, "logs": False},
+)
 
 
 class CamelModel(BaseModel):

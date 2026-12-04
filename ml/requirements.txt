@@ -1,4 +1,4 @@
-fastapi>=0.115
+fastapi==0.165.0  # pinned: a new release must not reach production unannounced (D-83)
 uvicorn[standard]>=0.30
 pydantic>=2.6
 numpy>=1.26
