@@ -376,6 +376,8 @@ analysis.schedule(org)          after each client rating; waits 3 s so a burst g
                on conflict (task_id, side) do nothing
 ```
 
+On the ML side (`ml/app/main.py`), FastAPI's built-in telemetry is switched off: on Vercel it wrapped every request and crashed it with a 500 before our code ran (D-83). FastAPI is pinned to an exact version in `ml/requirements.txt`.
+
 The tone check is shown only on the HR Gap Card: `views.gapCardDetail()` left-joins `rating_tones` for each rating (`managerTone`, `clientTone`) and counts them (`current.tone`); `GapCards.jsx` shows the count (`ToneSummary`) and a note after each disagreeing comment (`ToneNote`). No manager or employee view reads `rating_tones`.
 
 Inside the ML service (`ml/app/`):

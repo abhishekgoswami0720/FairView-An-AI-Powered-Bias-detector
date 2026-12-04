@@ -98,6 +98,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-80 | Hosted on Vercel: web app and API in one project, ML service in another | Done |
 | D-81 | New logo: the square and the circle overlap | Done |
 | D-82 | A public front page at `/` that says what FairView is | Done |
+| D-83 | ML service: FastAPI telemetry off, FastAPI pinned | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -659,6 +660,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** A judge, a recruiter or an HR head who opens the link first saw only "Log in", with no idea what the product does. Every claim on the page is something the product does today, and every number comes from the evaluation (D-52, ML_REPORT); there are no made-up customers or quotes.
 - **Instead of:** A separate marketing site (a second thing to deploy and keep in step) or a longer page with feature grids and pricing (nothing to price yet).
 - **Trade-off accepted:** The front page is part of the app bundle, so it loads the same JavaScript as the app.
+
+### D-83 · ML service: FastAPI telemetry off, FastAPI pinned
+- **Status:** Done · **Date:** 2026-12-05 · **Files:** `ml/app/main.py`, `ml/requirements.txt`
+- **Decision:** The FastAPI app is created with its built-in telemetry switched off (`tracing`, `metrics` and `logs` all false), and FastAPI is pinned to the exact version the ML tests pass with (0.165.0) instead of "0.115 or later".
+- **Why:** On 4 Dec 2026 every request to the online ML service failed with a 500, so the gap analysis showed "ML service answered 500". The logs showed the crash inside FastAPI's own telemetry layer, before any FairView code ran: Vercel's Python runtime now sets up OpenTelemetry, which switches FastAPI's telemetry on, and FastAPI then calls the logging API with arguments the runtime's OpenTelemetry version does not accept. It was reproduced locally by switching on a tracer provider (TypeError without the fix, 200 with it). We do not export traces, so nothing is lost by turning it off. The open version range let each redeploy pick up whatever was newest.
+- **Instead of:** Pinning FastAPI to a version from before the telemetry layer (0.140), which is older than the one tested; or removing Vercel's OpenTelemetry, which is not under our control.
+- **Trade-off accepted:** FastAPI security fixes now need a deliberate version bump.
 
 ## Known gaps (left on purpose for now)
 
