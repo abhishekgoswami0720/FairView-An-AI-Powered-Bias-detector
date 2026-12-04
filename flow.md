@@ -440,7 +440,7 @@ lib/useApi.js  useApi(path): { data, error, loading, reload } for each page
 | `/hr/people` | HR | `pages/hr/People.jsx` | `GET/POST /users`, `POST /users/import`, `PATCH /users/:id`, `POST .../resend-invite` |
 | `/hr/audit` | HR | `pages/hr/Audit.jsx` | `GET /insights/audit` |
 
-`Private` in `App.jsx` sends people who are not logged in to `/login`, and people with the wrong role to their own home page (`homeFor(role)` in `lib/auth.jsx`). Shared pieces: `components/Layout.jsx` (menu by role), `Pair.jsx` (the manager square and client ring on one 1-5 scale), `Stars.jsx` (star picker), `ui.jsx` (buttons, fields, rows, and a dialog that only reports a close when the `<dialog>` is really shut, so React's dev double-mount can't close it the moment it opens: D-75), `Toast.jsx`.
+`Private` in `App.jsx` sends people who are not logged in to `/login`, and people with the wrong role to their own home page (`homeFor(role)` in `lib/auth.jsx`). Shared pieces: `components/Layout.jsx` (menu by role, and `Logo`: the manager's square and the client's circle overlapping, D-81; `public/favicon.svg` is the same mark), `Pair.jsx` (the manager square and client ring on one 1-5 scale), `Stars.jsx` (star picker), `ui.jsx` (buttons, fields, rows, and a dialog that only reports a close when the `<dialog>` is really shut, so React's dev double-mount can't close it the moment it opens: D-75), `Toast.jsx`.
 
 ## 13. Scripts
 

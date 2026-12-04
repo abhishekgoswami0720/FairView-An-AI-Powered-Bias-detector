@@ -25,10 +25,11 @@ const NAV = {
 export function Logo({ className = '' }) {
   return (
     <span className={`inline-flex items-center gap-2 text-xl font-extrabold tracking-tight ${className}`}>
-      <svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true">
-        <line x1="6" y1="10" x2="23" y2="10" stroke="currentColor" strokeWidth="2.5" />
-        <rect x="1" y="5" width="10" height="10" rx="2" fill="var(--color-mgr)" />
-        <circle cx="23" cy="10" r="4.6" fill="var(--color-paper)" stroke="var(--color-cli)" strokeWidth="3" />
+      {/* The manager's square and the client's circle overlap; the filled half is where FairView looks (D-81). */}
+      <svg width="32" height="22" viewBox="4 10 40 28" aria-hidden="true">
+        <rect x="6" y="12" width="24" height="24" rx="2" fill="none" stroke="var(--color-mgr)" strokeWidth="4" />
+        <path d="M30 12 A12 12 0 0 0 30 36 L32 36 L32 12 Z" fill="currentColor" />
+        <circle cx="30" cy="24" r="12" fill="none" stroke="var(--color-cli)" strokeWidth="4" />
       </svg>
       FairView
     </span>
