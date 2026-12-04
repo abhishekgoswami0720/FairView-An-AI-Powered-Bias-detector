@@ -33,7 +33,9 @@ def test_disagree_rule():
 
 
 def test_tone_waits_politely_while_the_model_loads(monkeypatch):
-    monkeypatch.setattr(main, "TONE", ToneModel())  # a fresh model that has not loaded
+    loading = ToneModel()  # a model that has not loaded, and does not finish within the wait
+    monkeypatch.setattr(loading, "wait", lambda timeout=None: False)
+    monkeypatch.setattr(main, "TONE", loading)
     res = client.post("/tone", json={"comments": [{"id": "a", "text": "great", "stars": 5}]})
     assert res.status_code == 503
     assert "still loading" in res.json()["detail"]

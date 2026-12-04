@@ -95,6 +95,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-77 | Tone check: do a comment's words match its stars? Evidence for HR only | Done |
 | D-78 | Browser tests of the whole loop, on the dev servers, in CI | Done |
 | D-79 | The login limit counts failed attempts only | Done |
+| D-80 | Hosted on Vercel: the web app and API in one project, the ML service in another | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -634,6 +635,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** The screen sweep for D-78 logged in 20 times in a few minutes and got locked out with 429. The same would happen in a demo or a viva that switches between HR, manager and employee a few times, or to a team sharing one office network, and the lock lasts 15 minutes. The limit exists to stop password guessing, and guessing means failed attempts. A test logs in 25 times successfully without a block, then shows that the 21st wrong password is blocked (and a correct one after it, so a guesser cannot test a found password); with the old setting the test fails.
 - **Instead of:** Raising the limit (still locks out a busy office, and lets guessers try more) or switching limits off for the demo (the demo should behave like the product).
 - **Trade-off accepted:** Someone who already knows a password can log in as often as they like; that is not what a login limit protects against.
+
+### D-80 · Hosted on Vercel: the web app and API in one project, the ML service in another
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `vercel.json`, `api/index.js`, `ml/vercel.json`, `ml/api/index.py`, `ml/app/main.py`, `server/src/services/analysis.js` (`schedule`)
+- **Decision:** Two Vercel projects linked to the GitHub repository, both redeployed on every push to `main`. **fairview** (repository root): builds the React app into static files and runs the whole Express API as one serverless function (`api/index.js`), which opens a pool of 3 connections per instance and runs the migrations once. **fairview-ml** (root `ml/`): the FastAPI service as a Python function; the build trains the tone model once and ships the cached model with the function, so a cold start loads it in about a second. The database stays on Supabase (transaction pooler, port 6543, made for many short-lived connections), email goes through SMTP, and the two projects share an `ML_API_KEY`. On Vercel the gap analysis after a client's rating runs straight away under `waitUntil`, because a 3-second timer would be frozen with the function once the response is sent.
+- **Why:** The final evaluation requires the project to be deployed and working, and the rating link has to open on a client's phone, not on `localhost`. Vercel was already connected and hosts both Node and Python for free. Hugging Face Spaces was tried first for the ML service but now needs a paid plan for anything but static pages.
+- **Instead of:** One server on Render or Railway (needs an account and dashboard set-up that could not be done from here, and free instances sleep and lose the trained model on every restart); Hugging Face Spaces (paid for Docker); putting the ML code inside the Node API (two languages in one function).
+- **Trade-off accepted:** Serverless instances do not share memory, so the rate limits are per instance and weaker than on one server. The daily reminder script (`npm run reminders`) is not scheduled online yet. The first request after a quiet spell is slower (cold start of both functions). Secrets (`DATABASE_URL`, `SMTP_URL`) are set by hand in Vercel's settings and never committed.
 
 ## Known gaps (left on purpose for now)
 

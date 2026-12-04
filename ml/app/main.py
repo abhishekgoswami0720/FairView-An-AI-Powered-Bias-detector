@@ -91,6 +91,10 @@ def analyze(body: AnalyzeRequest) -> dict:
 @app.post("/tone", dependencies=[Depends(check_api_key)])
 def tone(body: ToneRequest) -> dict:
     """Says whether each comment sounds like its stars. Evidence only: it never flags anyone."""
+    if not TONE.ready and not TONE.error:
+        # On serverless hosting the start-up hook may not run: load the model now. From the
+        # build cache this takes about a second; training from scratch takes ~20 s.
+        TONE.wait(timeout=45)
     if not TONE.ready:
         if TONE.error:
             raise HTTPException(status_code=500, detail=f"The tone model could not be built: {TONE.error}")

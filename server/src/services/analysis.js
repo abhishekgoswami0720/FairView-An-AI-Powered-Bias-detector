@@ -173,6 +173,13 @@ async function runAnalysis(orgId) {
 const timers = new Map();
 function schedule(orgId) {
   if (!autoAnalysis || !mlUrl) return;
+  if (process.env.VERCEL) {
+    // Serverless (D-80): a timer would be frozen with the function once the response is
+    // sent, so run now and ask Vercel to keep the function alive until it finishes.
+    const { waitUntil } = require('@vercel/functions');
+    waitUntil(runAnalysis(orgId).catch((err) => console.error('Gap analysis crashed:', err.message)));
+    return;
+  }
   const key = String(orgId);
   clearTimeout(timers.get(key));
   const timer = setTimeout(() => {
