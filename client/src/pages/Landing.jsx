@@ -142,7 +142,6 @@ export default function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted sm:px-8">
           <Logo className="text-base" />
           <p>Built by Abhishek Goswami, GLA University, Mathura.</p>
-          <a className="font-semibold text-ink underline underline-offset-4 hover:text-mgr" href="https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector">Source code</a>
         </div>
       </footer>
     </div>
