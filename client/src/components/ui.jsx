@@ -139,13 +139,19 @@ export function Dialog({ title, onClose, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
+    if (el && !el.open) el.showModal();
     return () => el?.close();
   }, []);
+  // The browser fires "close" a moment after close() is called. In development React
+  // mounts, unmounts and mounts again, so that late event arrives after the dialog has
+  // reopened. Only report a close if the dialog really is shut.
+  const handleClose = () => {
+    if (!ref.current?.open) onClose();
+  };
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={handleClose}
       onClick={(e) => e.target === ref.current && onClose()}
       className="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-panel bg-surface p-0 text-ink shadow-2xl backdrop:bg-ink/40"
     >

@@ -90,6 +90,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-72 | PostgreSQL on Supabase replaces MongoDB | Done |
 | D-73 | The database itself refuses changes to locked records and fixed fields | Done |
 | D-74 | Tests and the demo run on a throw-away real PostgreSQL | Done |
+| D-75 | Dialogs ignore the late close event from React's dev double-mount | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Deferred |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -595,6 +596,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** The tests must hit the same database engine as production, including its constraints and triggers, and `npm run demo` must keep working with no account and no setup on a student's Windows laptop. The package ships PostgreSQL as npm binaries for Windows, macOS and Linux, so there is nothing to install and no Docker.
 - **Instead of:** An in-memory fake (PGlite or pg-mem: not the same engine, so triggers and constraints could differ), Docker (one more install, heavy on Windows), or testing against the Supabase project (slow, shared, and tests would write into real data).
 - **Trade-off accepted:** About 30 MB of PostgreSQL binaries in `node_modules` (a dev dependency, so not in production installs). The package is a beta release line, so the version is pinned exactly. The test count went from 146 to 125: the 50 Mongoose lock tests (one per Mongoose method) became 29 tests that run SQL against the real database.
+### D-75 · Dialogs ignore the late close event from React's dev double-mount
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `client/src/components/ui.jsx`
+- **Decision:** `Dialog` only calls `onClose` when the `<dialog>` is really shut (`!ref.current.open`), and only calls `showModal()` if it is not already open.
+- **Why:** Under `npm run dev`, React's StrictMode mounts, unmounts and mounts every component again. The unmount calls `close()`, and the browser fires the `close` event a moment later, after the dialog has reopened. That late event called `onClose`, so every dialog (New project, add work, edit client, invite) vanished the instant it opened. The production build has no double mount, which is why the browser walkthrough on the built app passed. Checked with Playwright on the dev server: before the fix "New project" never opened; after it, the dialog opens, creates a project, and closes with Escape, the backdrop and the close button.
+- **Instead of:** Removing StrictMode (hides this class of bug instead of fixing it) or a ref flag set during cleanup (the flag is reset by the remount before the late event arrives, so it does not work).
+- **Trade-off accepted:** None found: a real close (Escape, backdrop, button, or the parent unmounting it) still reaches `onClose`.
+
 ## Known gaps (left on purpose for now)
 
 | Gap | What could go wrong | Status |
