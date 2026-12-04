@@ -84,6 +84,7 @@ function RateRow({ task, onDone }) {
       onDone();
     } catch (err) {
       toast(err.message, 'bad');
+    } finally {
       setBusy(false);
     }
   };
@@ -133,6 +134,7 @@ function DeliverRow({ task, onDone }) {
       onDone();
     } catch (err) {
       toast(err.message, 'bad');
+    } finally {
       setBusy(false);
     }
   };

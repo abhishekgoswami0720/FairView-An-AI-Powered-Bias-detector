@@ -71,6 +71,7 @@ function OpenTask({ task, onChange }) {
       onChange();
     } catch (err) {
       toast(err.message, 'bad');
+    } finally {
       setBusy(false);
     }
   };

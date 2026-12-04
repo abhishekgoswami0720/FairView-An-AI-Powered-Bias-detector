@@ -192,6 +192,7 @@ function ReviewForm({ card, onDone }) {
       onDone();
     } catch (err) {
       toast(err.message, 'bad');
+    } finally {
       setBusy(false);
     }
   };

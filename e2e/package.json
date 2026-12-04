@@ -1,0 +1,13 @@
+{
+  "name": "fairview-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser tests of the whole FairView loop against the dev servers (Decision.md D-78)",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

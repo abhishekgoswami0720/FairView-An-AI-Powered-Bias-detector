@@ -79,6 +79,7 @@ export default function Rate() {
       setDone(score);
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };

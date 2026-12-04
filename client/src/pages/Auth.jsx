@@ -32,6 +32,7 @@ function useSubmit(fn) {
       await fn();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };

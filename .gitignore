@@ -10,3 +10,7 @@ dist/
 
 # ML service: the trained tone model (rebuilt from ml/data/raw/sentiment)
 ml/.cache/
+
+# Browser tests
+e2e/test-results/
+e2e/playwright-report/

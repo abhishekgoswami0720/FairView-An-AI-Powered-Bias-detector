@@ -116,6 +116,7 @@ function AddPerson({ onClose, onAdded }) {
       onClose();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };

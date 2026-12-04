@@ -78,6 +78,7 @@ function NewProject({ onClose, onCreated }) {
       onClose();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };
@@ -196,6 +197,7 @@ function AddWork({ project, onClose, onAdded }) {
       onClose();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };
@@ -235,6 +237,7 @@ function ChangeClient({ project, onClose, onSaved }) {
       onClose();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };
