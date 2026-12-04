@@ -230,7 +230,7 @@ async function seedDemo({ reset = false } = {}) {
 }
 
 async function main() {
-  db.connect(databaseUrl, databaseSsl);
+  db.connect(databaseUrl, { ...databaseSsl, queryTimeout: 120000 });
   await migrate();
   await seedDemo({ reset: process.argv.includes('--reset') });
 }

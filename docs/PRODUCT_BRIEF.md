@@ -7,7 +7,7 @@
 
 - **Problem:** in IT services, the client sees an engineer's work every two weeks, but the yearly rating comes from one manager's memory, and nobody checks it.
 - **What FairView does:** the manager rates each piece of work first, then the client rates the same work from an email link. Both ratings are locked. HR gets a Gap Card when one manager keeps rating one person far from what clients see.
-- **What's proven:** the whole loop works in code and in a browser, with 147 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
+- **What's proven:** the whole loop works in code and in a browser, with 149 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
 - **What isn't:** whether real clients will bother to rate. That is the first thing to test (section 9).
 
 ---
@@ -94,7 +94,7 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 | HR reviews a card and records an outcome | **Working and verified** (browser for the card page, tests for the review) | `client/src/pages/hr/GapCards.jsx`, `server/tests/integration/analysis.test.js` |
 | Companies, HR invites, CSV import | **Working and verified** (automated tests) | `server/src/services/accounts.js` |
 | One-command demo with a temporary database | **Working and verified** (run on 25 Nov 2026) | `server/src/scripts/demo.js` |
-| All automated tests | **Working and verified**: 125 backend tests (on a real PostgreSQL) and 22 ML tests pass | `server/tests/`, `ml/tests/` |
+| All automated tests | **Working and verified**: 127 backend tests (on a real PostgreSQL) and 22 ML tests pass | `server/tests/`, `ml/tests/` |
 | Sending real email through SMTP | **Implemented in code**, not run with a real mail server | `server/src/services/mailer.js` |
 | Daily reminder email to clients | **Implemented in code**, run only with nothing due | `server/src/scripts/reminders.js` |
 | Rate limits on login and links | **Implemented in code**; switched off in tests | `server/src/middleware/rateLimits.js` |

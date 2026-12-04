@@ -91,6 +91,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-73 | The database itself refuses changes to locked records and fixed fields | Done |
 | D-74 | Tests and the demo run on a throw-away real PostgreSQL | Done |
 | D-75 | Dialogs ignore the late close event from React's dev double-mount | Done |
+| D-76 | Time limits on database queries and browser requests | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Deferred |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -602,6 +603,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** Under `npm run dev`, React's StrictMode mounts, unmounts and mounts every component again. The unmount calls `close()`, and the browser fires the `close` event a moment later, after the dialog has reopened. That late event called `onClose`, so every dialog (New project, add work, edit client, invite) vanished the instant it opened. The production build has no double mount, which is why the browser walkthrough on the built app passed. Checked with Playwright on the dev server: before the fix "New project" never opened; after it, the dialog opens, creates a project, and closes with Escape, the backdrop and the close button.
 - **Instead of:** Removing StrictMode (hides this class of bug instead of fixing it) or a ref flag set during cleanup (the flag is reset by the remount before the late event arrives, so it does not work).
 - **Trade-off accepted:** None found: a real close (Escape, backdrop, button, or the parent unmounting it) still reaches `onClose`.
+
+### D-76 · Time limits on database queries and browser requests
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `server/src/db/index.js`, `server/src/middleware/errorHandler.js`, `server/src/scripts/seed.js`, `server/src/db/migrate.js`, `client/src/lib/api.js`, `server/tests/integration/timeouts.test.js`
+- **Decision:** The database pool fails a query with no answer after 15 s (`query_timeout`), drops connections idle for 30 s, and turns on TCP keep-alive. The error handler answers such a failure with 503 "The database did not answer in time. Please try again." The browser's `api()` stops any request after 30 s with "The server took too long to answer." Seed and migrate allow 120 s, because they write a lot at once.
+- **Why:** On the first real run against Supabase, an employee's Submit button stayed on "Working..." with no error. Supabase's logs showed the request never reached the database and nothing was stuck there, and the same click worked on a reload. The likely cause: the request went out on a pooled connection that had died quietly (laptop Wi-Fi, or the pooler closing it), and with no time limit `pg` waits for an answer that never comes. A user cannot tell "still working" from "lost", so every request must end, with a message.
+- **Instead of:** A server-side `statement_timeout` (sent to Supabase's pooler as a startup setting, which the pooler may not pass on, and it does not help when the connection itself is dead) or retrying automatically (a retried write could run twice; the user retrying after a clear message is safer).
+- **Trade-off accepted:** A genuinely slow query over 15 s now fails instead of finishing. Nothing in the app comes close today; the gap analysis waits on the ML service with its own 20 s limit, outside the database. The cause above is the most likely one, not proven; the time limits make any future hang visible either way.
 
 ## Known gaps (left on purpose for now)
 

@@ -44,10 +44,14 @@ export async function api(path, { method = 'GET', body, headers = {}, raw = fals
       init.body = JSON.stringify(body);
     }
   }
+  // A request with no answer after 30 s is stopped, so a button never says "Working..." forever.
+  // (The server gives up on the database after 15 s, so this only fires if the server is stuck.)
+  init.signal = AbortSignal.timeout(30000);
   let res;
   try {
     res = await fetch(`${BASE}/api${path}`, init);
-  } catch {
+  } catch (err) {
+    if (err?.name === 'TimeoutError') throw new ApiError('The server took too long to answer. Please try again.', 0);
     throw new ApiError('Cannot reach the FairView server. Check your connection and try again.', 0);
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);

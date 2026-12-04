@@ -329,6 +329,8 @@ the employee       → both only if revealed; before that just managerDone / cli
 
 **Changing a rating**, from anywhere (our code, a script, the Supabase SQL editor): any UPDATE, DELETE or TRUNCATE on `client_ratings`, `manager_ratings` or `audit_log` fires the `lock_record` trigger, which raises error **FV001**. Changing a fixed field (a task's employee, a project's manager, a Gap Card's snapshot...) fires `keep_fixed`, which raises **FV002**. No route does either; the API refuses edits earlier (`blockEdits`), and the triggers are the guarantee.
 
+**Time limits (D-76):** the pool gives up opening a connection after 5 s and waiting for a query's answer after 15 s (`queryTimeout`; `npm run seed` and `npm run migrate` allow 120 s). It also drops connections unused for 30 s and turns on TCP keep-alive, so a connection that died quietly is noticed instead of hanging. In the browser, `api()` stops any request after 30 s and shows "The server took too long to answer."
+
 **A transaction:** `db.tx(fn)` takes one connection from the pool, sends `begin`, runs `fn(t)`, then `commit`. If anything throws, it sends `rollback`, so none of the steps are saved, and passes the error on.
 
 ```
@@ -340,6 +342,7 @@ errorHandler(err)
   23505 (duplicate)      → 409 (email: "An account with this email already exists.")
   23514 (check rule)     → 400        23503 (missing reference) → 400      22P02 (bad format) → 400
   bad JSON body          → 400        body too large → 413
+  no answer in time      → 503 "The database did not answer in time. Please try again."
   err.status < 500       → that status and message (httpError)
   anything else          → 500 "Something went wrong on the server." (details only in the console)
 ```

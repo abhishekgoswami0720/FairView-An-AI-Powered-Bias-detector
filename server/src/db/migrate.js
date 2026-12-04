@@ -31,7 +31,7 @@ module.exports = { migrate, DIR };
 
 if (require.main === module) {
   const env = require('../config/env');
-  db.connect(env.databaseUrl, env.databaseSsl);
+  db.connect(env.databaseUrl, { ...env.databaseSsl, queryTimeout: 120000 });
   migrate()
     .then(() => console.log('Database is up to date.'))
     .catch((err) => {

@@ -31,11 +31,22 @@ function sslOptions(url, mode, caPath) {
   return { rejectUnauthorized: false };
 }
 
-function connect(url, { ssl, ca, max = 10 } = {}) {
+// queryTimeout: a query with no answer after this long fails instead of waiting forever.
+// Without it, a connection that died quietly (Wi-Fi drop, the pooler closing it) leaves
+// a request hanging with no error. Scripts that write a lot at once pass a longer one.
+function connect(url, { ssl, ca, max = 10, queryTimeout = 15000 } = {}) {
   if (!url) throw new Error('Missing DATABASE_URL in .env (see .env.example)');
   // The URL's own sslmode would override ours, so it is removed and SSL is set explicitly.
   const clean = url.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, '');
-  pool = new Pool({ connectionString: clean, ssl: sslOptions(clean, ssl, ca), max, connectionTimeoutMillis: 5000 });
+  pool = new Pool({
+    connectionString: clean,
+    ssl: sslOptions(clean, ssl, ca),
+    max,
+    connectionTimeoutMillis: 5000, // give up opening a connection after 5 s
+    query_timeout: queryTimeout, // give up waiting for a query's answer
+    idleTimeoutMillis: 30000, // drop connections unused for 30 s, before the network forgets them
+    keepAlive: true, // let the OS notice a dead connection
+  });
   pool.on('error', (err) => console.error('Database connection error:', err.message));
   return pool;
 }

@@ -218,7 +218,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 <br>
 
 ```bash
-cd server && npm test                                               # 125 tests, throw-away real PostgreSQL
+cd server && npm test                                               # 127 tests, throw-away real PostgreSQL
 cd ml && pip install -r requirements-dev.txt && python -m pytest    # 22 tests
 cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
 ```
