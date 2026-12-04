@@ -7,7 +7,7 @@
 
 - **Problem:** in IT services, the client sees an engineer's work every two weeks, but the yearly rating comes from one manager's memory, and nobody checks it.
 - **What FairView does:** the manager rates each piece of work first, then the client rates the same work from an email link. Both ratings are locked. HR gets a Gap Card when one manager keeps rating one person far from what clients see.
-- **What's proven:** the whole loop works in code and in a browser, with 168 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
+- **What's proven:** the whole loop works in code and in a browser, with 170 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
 - **What isn't:** whether real clients will bother to rate. That is the first thing to test (section 9).
 
 ---
@@ -95,10 +95,10 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 | Tone check: the Gap Card shows when a comment's words go against its stars ("Excellent work" with 2 stars) | **Working and verified** (tests and demo run, 4 Dec 2026). Evidence only; misses much workplace criticism | `ml/app/tone.py`, `ml/reports/sentiment_comparison.md` |
 | Companies, HR invites, CSV import | **Working and verified** (automated tests) | `server/src/services/accounts.js` |
 | One-command demo with a temporary database | **Working and verified** (run on 25 Nov 2026) | `server/src/scripts/demo.js` |
-| All automated tests | **Working and verified**: 132 backend tests (on a real PostgreSQL), 28 ML tests and 8 browser tests of the whole loop pass | `server/tests/`, `ml/tests/` |
+| All automated tests | **Working and verified**: 134 backend tests (on a real PostgreSQL), 28 ML tests and 8 browser tests of the whole loop pass | `server/tests/`, `ml/tests/` |
 | Sending real email through SMTP | **Working and verified**: a rating link sent through Gmail arrived in the inbox (4 Dec 2026). A personal Gmail is for testing only | `server/src/services/mailer.js` |
 | Daily reminder email to clients | **Implemented in code**, run only with nothing due | `server/src/scripts/reminders.js` |
-| Rate limits on login and links | **Implemented in code**; switched off in tests | `server/src/middleware/rateLimits.js` |
+| Rate limits on login and links | **Working and verified**: tested with limits on (failed logins only, D-79); switched off in the other tests | `server/src/middleware/rateLimits.js` |
 | Running on Supabase (PostgreSQL) | **Working and verified**: schema applied to the live project; the lock tested there (an edit and a delete of a locked record were both refused); the app ran the full loop against it from the builder's laptop (4 Dec 2026) | `server/db/migrations/001_init.sql`, `server/src/db/index.js` |
 | Email in the demo | **Mocked**: emails are printed and shown on a "Dev outbox" page instead of being sent | `server/src/routes/dev.js` |
 | Detector accuracy | **Partial**: tested on real figure skating judging scores (8 of its 10 flags were judges scoring their own country's skaters; 0.3% of other pairs flagged), not yet on a company's ratings | `ml/reports/evaluation.md`, `ml/ML_REPORT.md` |

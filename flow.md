@@ -486,6 +486,7 @@ npm run reminders                                src/scripts/reminders.js  (run 
 | `integration/analysis.test.js` | Gap Cards with a fake ML service, re-flag rule, failures, overview numbers |
 | `integration/tones.test.js` | The tone check with a fake ML service: 503 and failures never break the gap analysis, each comment is judged once, HR sees tones on the Gap Card, managers and employees never do |
 | `integration/timeouts.test.js` | A query slower than the time limit fails with 503 instead of hanging (D-76) |
+| `integration/loginLimit.test.js` | With rate limits on: 25 good logins pass, the 21st failed one is blocked (D-79) |
 
 **ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges), `test_tone.py` (`n't` becomes `not`, the disagree rule, 503 while loading, the real model on clear praise and criticism, input limits).
 

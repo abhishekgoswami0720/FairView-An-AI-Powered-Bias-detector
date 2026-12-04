@@ -38,7 +38,7 @@ export default function People() {
       {people.loading && !people.data && <Loading />}
       {people.error && <LoadError error={people.error} retry={people.reload} />}
       {people.data && (people.data.length === 0 ? <Empty>No one here yet.</Empty> : (
-        <div className="overflow-x-auto rounded-panel border border-rule bg-surface">
+        <div className="relative overflow-x-auto rounded-panel border border-rule bg-surface">
           <table className="w-full min-w-[40rem] text-left">
             <thead className="border-b border-rule text-sm text-muted">
               <tr>

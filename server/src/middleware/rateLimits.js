@@ -5,7 +5,7 @@ const { rateLimitOff } = require('../config/env');
 
 const MINUTE = 60 * 1000;
 
-function limiter(windowMs, limit, error) {
+function limiter(windowMs, limit, error, extra = {}) {
   return rateLimit({
     windowMs,
     limit,
@@ -13,11 +13,14 @@ function limiter(windowMs, limit, error) {
     legacyHeaders: false,
     skip: () => rateLimitOff,
     message: { error },
+    ...extra,
   });
 }
 
 module.exports = {
-  login: limiter(15 * MINUTE, 20, 'Too many login attempts. Please wait 15 minutes and try again.'),
+  // Only failed logins count (D-79): guessing passwords is what this stops. Counting good
+  // logins too locked out people who switch accounts often, like a demo going through roles.
+  login: limiter(15 * MINUTE, 20, 'Too many failed login attempts. Please wait 15 minutes and try again.', { skipSuccessfulRequests: true }),
   signup: limiter(60 * MINUTE, 10, 'Too many sign-ups from this network. Please try again later.'),
   publicLinks: limiter(15 * MINUTE, 100, 'Too many requests. Please wait a few minutes and try again.'),
 };
