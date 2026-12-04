@@ -2,3 +2,6 @@
 pytest>=8
 httpx>=0.27
 pandas>=2.1
+# research/sentiment.py: the ready-made model it compares against, and its Markdown tables
+vaderSentiment>=3.3
+tabulate>=0.9

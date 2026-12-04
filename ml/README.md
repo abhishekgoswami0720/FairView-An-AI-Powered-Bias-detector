@@ -53,11 +53,13 @@ Details and the reasons for each choice: `app/analysis.py` and [../Decision.md](
 
 ```bash
 pip install -r requirements-notebook.txt
-python -m pytest                  # 22 tests
+python -m pytest                  # 28 tests
 python -m research.dataset        # data/pieces.csv, data/pairs.csv from the real ISU scores in data/raw
 python -m research.evaluate       # reports/evaluation.md
 python -m research.train_models   # reports/model_comparison.md
+python -m research.sentiment      # reports/sentiment_comparison.md (tone check)
 jupyter notebook notebooks/eda.ipynb
+jupyter notebook notebooks/sentiment.ipynb
 ```
 
 The method is tested on 136,861 real figure skating judge scores (ISU, October 2016 to December 2017, via BuzzFeed News, CC BY 4.0): a judge plays the manager, the other judges the client, and a judge scoring his own country's skater is the known bias to find. Data and why: [data/README.md](data/README.md). Results: [reports/evaluation.md](reports/evaluation.md), [reports/model_comparison.md](reports/model_comparison.md). Everything in one place: [ML_REPORT.md](ML_REPORT.md).

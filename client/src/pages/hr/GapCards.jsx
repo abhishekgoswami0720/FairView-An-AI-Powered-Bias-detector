@@ -90,6 +90,7 @@ export function GapCardDetail() {
           <p>
             With the rest of the team, {card.manager.name.split(' ')[0]} rates {gapWords(current.rest.meanGap)} ({current.rest.n} pieces of work). With {first}: {gapWords(current.pair.meanGap)}.
           </p>
+          <ToneSummary tone={current.tone} manager={card.manager.name.split(' ')[0]} />
           <p className="text-base text-muted">
             The ratings came from {current.distinctClients} client contact{current.distinctClients === 1 ? '' : 's'}. When raised, this gap scored z = {s.z?.toFixed(1)} (cards appear from ±2.5)
             {s.patternScore != null && `, and its pattern scored ${s.patternScore.toFixed(2)} on the unusualness check (about 0.5 is ordinary)`}.
@@ -117,8 +118,16 @@ export function GapCardDetail() {
               <div>
                 <p className="font-semibold">{r.title}</p>
                 <p className="text-sm text-muted">{r.project}, rated by {r.clientName} ({r.clientEmail}) on {date(r.ratedAt)}</p>
-                {r.managerComment && <p className="mt-1 text-sm"><span className="font-semibold text-mgr">Manager:</span> "{r.managerComment}"</p>}
-                {r.clientComment && <p className="mt-1 text-sm"><span className="font-semibold text-cli">Client:</span> "{r.clientComment}"</p>}
+                {r.managerComment && (
+                  <p className="mt-1 text-sm">
+                    <span className="font-semibold text-mgr">Manager:</span> "{r.managerComment}" <ToneNote tone={r.managerTone} stars={r.managerScore} />
+                  </p>
+                )}
+                {r.clientComment && (
+                  <p className="mt-1 text-sm">
+                    <span className="font-semibold text-cli">Client:</span> "{r.clientComment}" <ToneNote tone={r.clientTone} stars={r.clientScore} />
+                  </p>
+                )}
               </div>
               <Pair manager={r.managerScore} client={r.clientScore} />
             </Row>
@@ -131,6 +140,7 @@ export function GapCardDetail() {
           <li>The manager may know things the client doesn't see: missed deadlines, help from teammates, code quality behind the scenes.</li>
           <li>Clients can be biased too. Check whether the ratings come from one client contact or several.</li>
           <li>It says nothing about who gets which work. Ask about that separately.</li>
+          <li>"Words and stars disagree" comes from a model that reads English comments. When it is sure enough to say so, it is right about 9 times in 10 on reviews it has never seen, but it was not trained on workplace feedback and it cannot read sarcasm. Use it as a question to ask, not as proof.</li>
         </ul>
       </Section>
 
@@ -141,6 +151,30 @@ export function GapCardDetail() {
         </Notice>
       )}
     </>
+  );
+}
+
+// One line in the summary: how often the manager's words went against his own stars.
+function ToneSummary({ tone, manager }) {
+  if (!tone || tone.manager.comments === 0) return null;
+  const { comments, disagree } = tone.manager;
+  if (disagree === 0) {
+    return <p className="text-base">{manager}'s comments match the stars given: none of the {comments} read clearly better or worse than the score.</p>;
+  }
+  return (
+    <p className="text-base">
+      In <strong>{disagree} of {manager}'s {comments} comments</strong>, the words and the stars disagree: praise with a low score, or criticism with a high one. Ask what the score was for.
+    </p>
+  );
+}
+
+// A small note after a comment whose tone clearly goes against its stars.
+function ToneNote({ tone, stars }) {
+  if (!tone?.disagrees) return null;
+  return (
+    <Badge tone="look">
+      Words sound {tone.tone}, stars say {stars}
+    </Badge>
   );
 }
 

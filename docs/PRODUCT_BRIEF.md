@@ -7,7 +7,7 @@
 
 - **Problem:** in IT services, the client sees an engineer's work every two weeks, but the yearly rating comes from one manager's memory, and nobody checks it.
 - **What FairView does:** the manager rates each piece of work first, then the client rates the same work from an email link. Both ratings are locked. HR gets a Gap Card when one manager keeps rating one person far from what clients see.
-- **What's proven:** the whole loop works in code and in a browser, with 149 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
+- **What's proven:** the whole loop works in code and in a browser, with 160 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
 - **What isn't:** whether real clients will bother to rate. That is the first thing to test (section 9).
 
 ---
@@ -88,20 +88,21 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 | --- | --- | --- |
 | Manager rates first and sends to the client in one step | **Working and verified** (browser run, 25 Nov 2026) | `server/src/services/workflow.js`, `client/src/pages/manager/Review.jsx` |
 | Client rates on a phone through a one-time link; a second use is refused | **Working and verified** (browser run) | `server/src/services/links.js`, `client/src/pages/Rate.jsx` |
-| Ratings can't be edited or deleted by anyone; attempts are logged | **Working and verified** (automated tests; audit log in browser) | `server/src/models/lockRecord.js`, `server/tests/integration/visibility.test.js` |
+| Ratings can't be edited or deleted by anyone; attempts are logged | **Working and verified** (automated tests; audit log in browser) | `server/db/migrations/001_init.sql` (`lock_record` trigger), `server/tests/integration/locks.test.js` |
 | Employee sees both ratings only once both are in | **Working and verified** (browser run and tests) | `server/src/services/views.js` |
 | Gap Cards: the demo has two planted biases, and the analysis raised exactly those two | **Working and verified** (demo run) | `ml/app/analysis.py`, `server/src/services/analysis.js` |
 | HR reviews a card and records an outcome | **Working and verified** (browser for the card page, tests for the review) | `client/src/pages/hr/GapCards.jsx`, `server/tests/integration/analysis.test.js` |
+| Tone check: the Gap Card shows when a comment's words go against its stars ("Excellent work" with 2 stars) | **Working and verified** (tests and demo run, 4 Dec 2026). Evidence only; misses much workplace criticism | `ml/app/tone.py`, `ml/reports/sentiment_comparison.md` |
 | Companies, HR invites, CSV import | **Working and verified** (automated tests) | `server/src/services/accounts.js` |
 | One-command demo with a temporary database | **Working and verified** (run on 25 Nov 2026) | `server/src/scripts/demo.js` |
-| All automated tests | **Working and verified**: 127 backend tests (on a real PostgreSQL) and 22 ML tests pass | `server/tests/`, `ml/tests/` |
-| Sending real email through SMTP | **Implemented in code**, not run with a real mail server | `server/src/services/mailer.js` |
+| All automated tests | **Working and verified**: 132 backend tests (on a real PostgreSQL) and 28 ML tests pass | `server/tests/`, `ml/tests/` |
+| Sending real email through SMTP | **Working and verified**: a rating link sent through Gmail arrived in the inbox (4 Dec 2026). A personal Gmail is for testing only | `server/src/services/mailer.js` |
 | Daily reminder email to clients | **Implemented in code**, run only with nothing due | `server/src/scripts/reminders.js` |
 | Rate limits on login and links | **Implemented in code**; switched off in tests | `server/src/middleware/rateLimits.js` |
-| Running on Supabase (PostgreSQL) | **Working and verified**: schema applied to the live project; the lock tested there (an edit and a delete of a locked record were both refused). The app has not yet been pointed at it from the builder's laptop | `server/db/migrations/001_init.sql`, `server/src/db/index.js` |
+| Running on Supabase (PostgreSQL) | **Working and verified**: schema applied to the live project; the lock tested there (an edit and a delete of a locked record were both refused); the app ran the full loop against it from the builder's laptop (4 Dec 2026) | `server/db/migrations/001_init.sql`, `server/src/db/index.js` |
 | Email in the demo | **Mocked**: emails are printed and shown on a "Dev outbox" page instead of being sent | `server/src/routes/dev.js` |
 | Detector accuracy | **Partial**: tested on real figure skating judging scores (8 of its 10 flags were judges scoring their own country's skaters; 0.3% of other pairs flagged), not yet on a company's ratings | `ml/reports/evaluation.md`, `ml/ML_REPORT.md` |
-| Rating inside Jira, hosted online, client email-domain checks, sentiment check on comments | **Planned** | `Decision.md` (known gaps and plans) |
+| Rating inside Jira, hosted online, client email-domain checks | **Planned** | `Decision.md` (known gaps and plans) |
 
 **Where the pitch and the code disagree:**
 
@@ -154,7 +155,7 @@ All three already exist in the code. Each connects one difficulty to one measure
 | The rating comes from memory and can be bent later | **Blind, locked manager rating** before delivery | The rating is made while the work is fresh, and can't be changed after the client's score arrives | Share of delivered work with a manager rating (enforced at 100%); number of blocked edit attempts |
 | HR can't spot one unfair pair before calibration | **Gap Card**, raised only when a pattern repeats over 10 or more rated pieces of work | HR knows which one or two ratings to question, and sees every rating behind them | Share of cards HR marks "no issue" (a sign of false alarms); days from card to review |
 
-**Cut:** the planned sentiment check on comments (a language model reading the tone of feedback). It's tempting because it sounds like AI. But an HR head can finish the whole job, spotting and checking a suspicious rating, with the stars and comments alone.
+**Built, but kept small:** the sentiment check on comments. An earlier version of this brief cut it as "AI for show": HR can do the whole job with the stars and comments alone. It was built anyway for the synopsis, in the one form that adds something: it points HR at comments where the manager's own words contradict his stars. It never raises a card and never reaches the manager or employee, because it was trained on reviews, not workplace feedback, and misses much workplace criticism. Whether HR finds it useful is a question for the pilot, not a selling point.
 
 ## 7. The experience, start to finish
 

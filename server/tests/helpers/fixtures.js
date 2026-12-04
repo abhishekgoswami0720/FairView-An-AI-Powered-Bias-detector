@@ -67,7 +67,7 @@ function tokenFrom(mail, kind) {
 }
 
 // Walks one piece of work to the given stage and returns its id (and the client token).
-async function workTo(stage, { manager, employee, project, managerScore = 4, clientScore = 4, title = 'Work' }) {
+async function workTo(stage, { manager, employee, project, managerScore = 4, clientScore = 4, managerComment, clientComment, title = 'Work' }) {
   const created = await api.post(manager, '/api/tasks', { projectId: String(project._id), employeeId: String(employee._id), title });
   expect(created.status).toBe(201);
   const id = created.body._id;
@@ -76,12 +76,12 @@ async function workTo(stage, { manager, employee, project, managerScore = 4, cli
   if (stage === 'in_progress') return { id };
   await api.patch(employee, `/api/tasks/${id}/status`, { status: 'submitted', submission: 'https://git.example/pr/1' }).expect(200);
   if (stage === 'submitted') return { id };
-  await api.post(manager, `/api/tasks/${id}/rating`, { score: managerScore }).expect(201);
+  await api.post(manager, `/api/tasks/${id}/rating`, { score: managerScore, comment: managerComment }).expect(201);
   if (stage === 'manager_rated') return { id };
   await api.post(manager, `/api/tasks/${id}/deliver`).expect(200);
   const token = tokenFrom(lastEmailTo(project.client.email), 'rate');
   if (stage === 'delivered') return { id, token };
-  await api.public.post(`/api/public/rate/${token}`).send({ score: clientScore }).expect(201);
+  await api.public.post(`/api/public/rate/${token}`).send({ score: clientScore, comment: clientComment }).expect(201);
   return { id, token };
 }
 

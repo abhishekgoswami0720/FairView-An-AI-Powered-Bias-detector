@@ -156,6 +156,21 @@ async function overview(viewer) {
   };
 }
 
+// The tone check's verdict on one comment, or null if there is no comment or it is not judged yet.
+function toneOf(comment, tone, confidence, disagrees) {
+  if (!comment || !tone) return null;
+  return { tone, confidence: round(confidence, 3), disagrees: disagrees === true };
+}
+
+// How many comments on this pair were judged, and in how many the words went against the stars.
+function toneSummary(ratings) {
+  const side = (key) => {
+    const judged = ratings.filter((r) => r[key]);
+    return { comments: judged.length, disagree: judged.filter((r) => r[key].disagrees).length };
+  };
+  return { manager: side('managerTone'), client: side('clientTone') };
+}
+
 // HR: one Gap Card with every rating behind it.
 async function gapCardDetail(viewer, cardId) {
   const card = rows.gapCard(await db.one(`${rows.GAP_CARD_WITH_NAMES} where g.id = $1 and g.org_id = $2`, [cardId, viewer.org]));
@@ -169,11 +184,15 @@ async function gapCardDetail(viewer, cardId) {
     await db.query(
       `select t.id as task_id, t.title, p.name as project, p.client_company,
               c.created_at as rated_at, m.score as manager_score, m.comment as manager_comment,
-              c.score as client_score, c.comment as client_comment, c.client_name, c.client_email
+              c.score as client_score, c.comment as client_comment, c.client_name, c.client_email,
+              mt.tone as manager_tone, mt.confidence as manager_tone_confidence, mt.disagrees as manager_tone_disagrees,
+              ct.tone as client_tone, ct.confidence as client_tone_confidence, ct.disagrees as client_tone_disagrees
        from client_ratings c
        join manager_ratings m on m.task_id = c.task_id
        join tasks t on t.id = c.task_id
        join projects p on p.id = t.project_id
+       left join rating_tones mt on mt.task_id = c.task_id and mt.side = 'manager'
+       left join rating_tones ct on ct.task_id = c.task_id and ct.side = 'client'
        where c.org_id = $1 and c.manager_id = $2 and c.employee_id = $3
        order by c.created_at`,
       [viewer.org, managerId, employeeId]
@@ -190,10 +209,17 @@ async function gapCardDetail(viewer, cardId) {
     clientComment: r.client_comment || null,
     clientName: r.client_name,
     clientEmail: r.client_email,
+    managerTone: toneOf(r.manager_comment, r.manager_tone, r.manager_tone_confidence, r.manager_tone_disagrees),
+    clientTone: toneOf(r.client_comment, r.client_tone, r.client_tone_confidence, r.client_tone_disagrees),
   }));
   return {
     card,
-    current: { pair: summarise(mine), rest: summarise(rest), distinctClients: new Set(ratings.map((r) => r.clientEmail)).size },
+    current: {
+      pair: summarise(mine),
+      rest: summarise(rest),
+      distinctClients: new Set(ratings.map((r) => r.clientEmail)).size,
+      tone: toneSummary(ratings),
+    },
     ratings,
   };
 }

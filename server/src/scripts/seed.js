@@ -15,7 +15,7 @@ const { migrate } = require('../db/migrate');
 const links = require('../services/links');
 const analysis = require('../services/analysis');
 
-const TABLES = ['audit_log', 'gap_cards', 'client_ratings', 'rating_links', 'manager_ratings', 'tasks', 'projects', 'users', 'organizations', 'schema_migrations'];
+const TABLES = ['audit_log', 'rating_tones', 'gap_cards', 'client_ratings', 'rating_links', 'manager_ratings', 'tasks', 'projects', 'users', 'organizations', 'schema_migrations'];
 const newId = () => crypto.randomUUID();
 
 // Inserts many rows in one statement. `list` is an array of objects with the same keys (column names).
@@ -97,7 +97,7 @@ const CLIENT_COMMENTS = {
   low: ['Several bugs on first try.', 'Missed part of the brief.', 'Late and needed rework.'],
 };
 const MANAGER_COMMENTS = {
-  high: ['Solid delivery.', 'Good work.', 'Well tested.'],
+  high: ['Solid delivery.', 'Good work.', 'Excellent work, well tested.'],
   mid: ['Acceptable.', 'Needs more ownership.', 'Could communicate more.'],
   low: ['Below expectations.', 'Needed a lot of follow-up.', 'Quality issues.'],
 };
@@ -172,7 +172,9 @@ async function seedDemo({ reset = false } = {}) {
         title: nextTitle(project), status: 'delivered', submission: `https://git.bluepeak.example/${project.row.id.slice(0, 8)}/pr/${100 + tasks.length}`,
         created_at: daysAgo(day + 9), updated_at: daysAgo(day + 1), submitted_at: daysAgo(day + 3), delivered_at: daysAgo(day + 1), rating_window_ends_at: daysAgo(day - 13),
       });
-      managerRatings.push({ ...base, score: managerScore, comment: commentFor(MANAGER_COMMENTS, managerScore), created_at: daysAgo(day + 2) });
+      // A biased manager's words follow the work, his stars follow the bias: the pattern the tone check shows HR.
+      const wordsFor = e.bias ? stars(e.quality + managerInfo.harshness) : managerScore;
+      managerRatings.push({ ...base, score: managerScore, comment: commentFor(MANAGER_COMMENTS, wordsFor), created_at: daysAgo(day + 2) });
       ratingLinks.push({ ...LINK, id: linkId, org_id: org.id, task_id: taskId, project_id: project.row.id, client_name: project.client.name, client_email: project.client.email, expires_at: daysAgo(day - 13), sent_at: daysAgo(day + 1), used_at: daysAgo(day), created_at: daysAgo(day + 1), updated_at: daysAgo(day) });
       clientRatings.push({ id: newId(), ...base, score: clientScore, comment: commentFor(CLIENT_COMMENTS, clientScore), client_name: project.client.name, client_email: project.client.email, link_id: linkId, created_at: daysAgo(day) });
     }
@@ -224,6 +226,10 @@ async function seedDemo({ reset = false } = {}) {
   if (mlUrl) {
     const result = await analysis.runAnalysis(org.id);
     console.log(`\nGap analysis: ${result.status}${result.status === 'ok' ? `, ${result.cardsCreated} Gap Card(s) raised` : result.error ? ` (${result.error})` : ''}`);
+    const t = result.tones;
+    if (t?.status === 'ok') console.log(`Tone check: ${t.judged} comments read.`);
+    else if (t?.status === 'loading') console.log('Tone check: the ML service is still building its tone model; press "Run analysis" on the HR overview in a minute.');
+    else if (t) console.log(`Tone check failed: ${t.error}`);
   } else {
     console.log('\nML_URL is not set, so no gap analysis was run. Start the ML service, set ML_URL, and press "Run analysis" on the HR overview.');
   }

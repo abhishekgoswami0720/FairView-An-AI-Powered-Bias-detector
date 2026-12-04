@@ -1,10 +1,13 @@
 // Gap analysis: collects every piece of work that has BOTH ratings, sends the pairs to
 // the Python ML service, and turns its answer into Gap Cards for HR.
+// Then the tone check: every rating comment not yet judged goes to the ML service's /tone,
+// which says whether the words sound like the stars (evidence on the Gap Card only).
 const db = require('../db');
 const audit = require('../utils/audit');
 const { mlUrl, mlApiKey, autoAnalysis, analysis: settings } = require('../config/env');
 
 const ML_TIMEOUT_MS = 20000;
+const TONE_BATCH = 2000; // comments per run; the rest wait for the next run
 const DEBOUNCE_MS = 3000;
 
 // One row per piece of work rated by both the manager and the client.
@@ -84,6 +87,61 @@ async function applyResults(orgId, results) {
   return created;
 }
 
+// Rating comments that the tone check has not judged yet, oldest first.
+async function commentsWithoutTone(orgId) {
+  return db.query(
+    `select * from (
+       select 'manager' as side, m.task_id, m.comment, m.score, m.created_at
+       from manager_ratings m
+       left join rating_tones t on t.task_id = m.task_id and t.side = 'manager'
+       where m.org_id = $1 and t.id is null and btrim(coalesce(m.comment, '')) <> ''
+       union all
+       select 'client', c.task_id, c.comment, c.score, c.created_at
+       from client_ratings c
+       left join rating_tones t on t.task_id = c.task_id and t.side = 'client'
+       where c.org_id = $1 and t.id is null and btrim(coalesce(c.comment, '')) <> ''
+     ) x order by created_at limit $2`,
+    [orgId, TONE_BATCH]
+  );
+}
+
+// Returns how many comments were judged. Never throws: the tone check is extra evidence,
+// so a failure (or the model still loading) must not spoil the gap analysis.
+async function updateTones(orgId) {
+  try {
+    const pending = await commentsWithoutTone(orgId);
+    if (!pending.length) return { status: 'ok', judged: 0 };
+    const res = await fetch(`${mlUrl}/tone`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': mlApiKey },
+      body: JSON.stringify({ comments: pending.map((c) => ({ id: `${c.side}:${c.task_id}`, text: c.comment.slice(0, 1000), stars: c.score })) }),
+      signal: AbortSignal.timeout(ML_TIMEOUT_MS),
+    });
+    if (res.status === 503) return { status: 'loading', judged: 0 }; // the model is still training; next run
+    if (!res.ok) throw new Error(`ML service answered ${res.status}`);
+    const body = await res.json();
+    if (!Array.isArray(body.comments)) throw new Error('ML service sent an unexpected answer');
+    const model = String(body.model?.name || 'unknown').slice(0, 60);
+    const rowsIn = body.comments.map((c) => {
+      const [side, taskId] = String(c.id).split(':');
+      return { side, task_id: taskId, tone: c.tone, confidence: c.confidence, disagrees: c.disagrees === true };
+    });
+    // One statement for the whole batch. "on conflict do nothing": a parallel run may have done some.
+    await db.query(
+      `insert into rating_tones (org_id, task_id, side, tone, confidence, disagrees, model)
+       select $1, x.task_id, x.side, x.tone, x.confidence, x.disagrees, $3
+       from jsonb_to_recordset($2::jsonb) as x(task_id uuid, side text, tone text, confidence real, disagrees boolean)
+       on conflict (task_id, side) do nothing`,
+      [orgId, JSON.stringify(rowsIn), model]
+    );
+    return { status: 'ok', judged: rowsIn.length };
+  } catch (err) {
+    const message = err.name === 'TimeoutError' ? 'The ML service did not answer in time.' : err.message;
+    console.error('Tone check failed:', message);
+    return { status: 'failed', judged: 0, error: message };
+  }
+}
+
 async function runAnalysis(orgId) {
   const save = ({ lastStatus, lastError = null, pairsAnalysed = null }) =>
     db.query(
@@ -100,7 +158,8 @@ async function runAnalysis(orgId) {
     const results = await callMlService(pairs);
     const cardsCreated = await applyResults(orgId, results);
     await save({ lastStatus: 'ok', pairsAnalysed: pairs.length });
-    return { status: 'ok', pairsAnalysed: pairs.length, cardsCreated };
+    const tones = await updateTones(orgId);
+    return { status: 'ok', pairsAnalysed: pairs.length, cardsCreated, tones };
   } catch (err) {
     const message = err.name === 'TimeoutError' ? 'The ML service did not answer in time.' : err.message;
     await save({ lastStatus: 'failed', lastError: message });
@@ -124,4 +183,4 @@ function schedule(orgId) {
   timers.set(key, timer);
 }
 
-module.exports = { collectPairs, runAnalysis, applyResults, schedule };
+module.exports = { collectPairs, runAnalysis, applyResults, updateTones, schedule };

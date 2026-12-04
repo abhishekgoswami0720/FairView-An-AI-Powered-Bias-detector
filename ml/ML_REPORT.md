@@ -1,6 +1,6 @@
 # FairView: machine learning implementation
 
-How the gap analysis works, from the data to the app, in eight parts. Every number here comes from a script in this folder, run on **real data**, and can be reproduced with the commands in part 6.
+How the gap analysis works, from the data to the app, in eight parts, plus a ninth on the second model, the tone check. Every number here comes from a script in this folder, run on **real data**, and can be reproduced with the commands in part 6.
 
 **Short version:** for each piece of work, *gap = manager's rating − client's rating*. A **z-score** compares one employee's gaps with the same manager's gaps for his other employees, and raises a Gap Card at |z| ≥ 2.5. **Isolation Forest** sorts the cards. Tested on 136,861 real judging scores, without being told anyone's nationality, FairView singled out judges scoring skaters from their own country, a documented bias: 8 of the 10 pairs it flagged were same-country, while only 0.3% of the other pairs were flagged. Trained models with labels did not beat it.
 
@@ -94,8 +94,10 @@ pip install -r requirements-notebook.txt
 python -m research.dataset        # data/pieces.csv, data/pairs.csv (and data/scores.csv)
 python -m research.evaluate       # reports/evaluation.md
 python -m research.train_models   # reports/model_comparison.md
-python -m pytest                  # 22 tests
+python -m pytest                  # 28 tests (the tone tests build the tone model once, about 20 s)
+python -m research.sentiment     # reports/sentiment_comparison.md (the tone check, part 9)
 jupyter notebook notebooks/eda.ipynb
+jupyter notebook notebooks/sentiment.ipynb
 ```
 
 ## 7. Model comparison and evaluation metrics
@@ -144,4 +146,24 @@ Client rates a piece of work (React page)
 - **No repeated cards:** a pair with a card is not flagged again until 5 more pieces of work are rated.
 - **Failure-safe:** if the ML service is down, the run is recorded as failed and the app keeps working.
 - **Security:** the service checks a shared API key, and only the Node API calls it.
-- Code path in detail: [`../flow.md`](../flow.md). Decisions: [`../Decision.md`](../Decision.md) (D-52 to D-55, D-67, D-70, D-71).
+- **Tone check:** after each run, the API also sends rating comments to `POST {ML_URL}/tone` (part 9).
+- Code path in detail: [`../flow.md`](../flow.md). Decisions: [`../Decision.md`](../Decision.md) (D-52 to D-55, D-67, D-70, D-71, D-77).
+
+---
+
+## 9. Second model: the tone check (sentiment analysis)
+
+**What it does.** A manager who writes *"Excellent work, well tested"* and gives 2 stars has said two different things. The tone check reads each rating's comment and tells HR, on the Gap Card, when the words clearly go against the stars. It is evidence only: it never raises a Gap Card, and managers and employees never see it.
+
+| Viva point | For the tone check |
+| --- | --- |
+| **Dataset and source** | Real text labelled by people, no generated data: the **Stanford Sentiment Treebank** (156,817 labelled phrases of movie-review sentences, 5 levels), the **Customer Review** data (3,771 product-review sentences, positive/negative, Hu and Liu 2004), and the **UCI Sentiment Labelled Sentences** (1,000 Yelp + 1,000 Amazon sentences, CC BY 4.0), kept apart as an unseen test. Sources, commits and licences: [`data/README.md`](data/README.md). |
+| **Preprocessing and features** | 5 SST levels mapped to negative / neutral / positive; 4 empty CR reviews dropped; `normalise()` lower-cases and spells `n't` as `not` (SST is stored as `do n't`, real comments say `don't`; without this the default tokenizer loses every negation); features are TF-IDF weights of words and word pairs (min. 2 occurrences, sublinear term frequency). |
+| **EDA** | [`notebooks/sentiment.ipynb`](notebooks/sentiment.ipynb): data quality and train/test overlap (0.1-0.3%), label balance, text length (comments are short, so the model trains on SST's phrases), the negation problem, the words that carry tone in each dataset. |
+| **Algorithms** | VADER (a ready-made, rule-based model: a word list scored by people), TF-IDF + Complement Naive Bayes, TF-IDF + logistic regression (3 classes, balanced class weights). |
+| **Why logistic regression** | Best on every test, including the unseen one, and its probabilities work as a confidence, which the "only when sure" rule needs. VADER scores "Delivered late and full of bugs" as exactly neutral and has no confidence; Naive Bayes is rarely 80% sure of anything. The synopsis planned DistilBERT with this model as the fallback: DistilBERT could not be downloaded in the build environment, would add about 260 MB plus PyTorch to a service meant for free hosting, and is not needed at this precision. |
+| **Training and testing** | Trained on SST training phrases + 70% of CR; tested on the 2,210 SST test sentences, the other 30% of CR, and all 2,000 UCI sentences, which no model sees in training. The deployed model is trained the same way on all of CR. |
+| **Comparison and metrics** | [`reports/sentiment_comparison.md`](reports/sentiment_comparison.md). Logistic regression: SST 3-class macro F1 0.60 (VADER 0.48, Naive Bayes 0.57); UCI unseen accuracy 80% (VADER 67%, NB 73%). The metric that matters for FairView is **precision when sure**: at 80% confidence its calls are right **96%** of the time on the unseen UCI sentences and **90%** on held-out product reviews, and it makes a call on about half of all comments. |
+| **Integration** | `ml/app/tone.py`, `POST /tone` in `ml/app/main.py`. The model is built in the background at start-up and cached; the API's `updateTones()` sends unjudged comments after each gap analysis run and stores the result in `rating_tones`; HR sees a count and a note per comment on the Gap Card. |
+
+**Limits, honestly.** None of the training text is workplace feedback; no public dataset of rated work comments exists. The model reads praise well, but much workplace criticism ("Late and needed rework") comes out neutral below the threshold, so today it mostly catches *praise with low stars*. The 80% threshold keeps those misses silent instead of wrong. Retraining on real comments from a pilot company is the fix.

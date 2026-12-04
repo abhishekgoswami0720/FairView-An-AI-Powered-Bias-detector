@@ -76,6 +76,8 @@ flowchart LR
 
 **A gap is not a verdict.** The analysis compares each manager-employee pair with how the *same manager* rates his other people against *their* clients. A strict manager who rates everyone below clients raises nothing. A Gap Card appears only when one pair stands out (z-score beyond ±2.5, over at least 10 pieces of work), and it says *worth a look*, never *biased*.
 
+**Words against stars.** On the Gap Card, HR also sees when the manager's own comment contradicts his score, like *"Excellent work, well tested"* with 2 stars. A language model trained on real labelled reviews reads every comment and only speaks up when it is at least 80% sure (right 96% of the time on reviews it never saw). It is evidence for HR's conversation, never a reason for a card on its own.
+
 ## The client's part takes one tap
 
 <table>
@@ -218,8 +220,8 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 <br>
 
 ```bash
-cd server && npm test                                               # 127 tests, throw-away real PostgreSQL
-cd ml && pip install -r requirements-dev.txt && python -m pytest    # 22 tests
+cd server && npm test                                               # 132 tests, throw-away real PostgreSQL
+cd ml && pip install -r requirements-dev.txt && python -m pytest    # 28 tests
 cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
 ```
 
@@ -233,7 +235,7 @@ flowchart LR
     W["Web app<br/>React 19, Vite, Tailwind, Recharts"] -- "/api" --> S["API<br/>Node, Express 5, pg"]
     P["Client's rating page<br/>phone, no login"] -- "/api/public" --> S
     S --> D[("PostgreSQL<br/>on Supabase")]
-    S -- "x-api-key" --> ML["ML service<br/>FastAPI: z-score,<br/>Isolation Forest"]
+    S -- "x-api-key" --> ML["ML service<br/>FastAPI: z-score,<br/>Isolation Forest,<br/>tone check"]
     S --> E["Email<br/>SMTP, or dev outbox"]
 
     classDef app fill:#e3e6f7,stroke:#3d4fb8,color:#1b2430
@@ -281,6 +283,7 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 | [ML report](ml/ML_REPORT.md) | Dataset, preprocessing, EDA, algorithms and why, training and testing, model comparison, integration |
 | [Evaluation](ml/reports/evaluation.md) | How well the detector finds a known bias in 136,861 real judging scores |
 | [Model comparison](ml/reports/model_comparison.md) | z-score vs Isolation Forest vs trained Logistic Regression and Random Forest, on unseen judges |
+| [Tone check comparison](ml/reports/sentiment_comparison.md) | VADER vs Naive Bayes vs logistic regression on real labelled review text, and why the 80% confidence threshold |
 | [Synopsis (PDF)](docs/FairView_Project_Synopsis.pdf) | The submitted synopsis (version 1 design) |
 
 <br>

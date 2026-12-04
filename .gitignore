@@ -7,3 +7,6 @@ __pycache__/
 .DS_Store
 dist/
 .pytest_cache/
+
+# ML service: the trained tone model (rebuilt from ml/data/raw/sentiment)
+ml/.cache/

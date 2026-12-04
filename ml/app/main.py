@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import secrets
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -13,11 +14,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from .analysis import Pair, Settings, analyse
+from .tone import MODEL as TONE
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_PAIRS = 200_000
+MAX_COMMENTS = 5_000
 
-app = FastAPI(title="FairView ML service", version=VERSION)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    TONE.start()  # trains or loads the tone model in the background; /analyze works meanwhile
+    yield
+
+
+app = FastAPI(title="FairView ML service", version=VERSION, lifespan=lifespan)
 
 
 class CamelModel(BaseModel):
@@ -42,6 +52,16 @@ class AnalyzeRequest(CamelModel):
     settings: SettingsIn = SettingsIn()
 
 
+class CommentIn(CamelModel):
+    id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=1000)
+    stars: int = Field(ge=1, le=5)
+
+
+class ToneRequest(CamelModel):
+    comments: list[CommentIn] = Field(max_length=MAX_COMMENTS)
+
+
 def check_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
     """If ML_API_KEY is set, every request must send the same value in the x-api-key header."""
     expected = os.environ.get("ML_API_KEY", "")
@@ -51,7 +71,7 @@ def check_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "version": VERSION}
+    return {"ok": True, "version": VERSION, "toneModel": "ready" if TONE.ready else ("failed" if TONE.error else "loading")}
 
 
 @app.post("/analyze", dependencies=[Depends(check_api_key)])
@@ -65,4 +85,18 @@ def analyze(body: AnalyzeRequest) -> dict:
             "version": VERSION,
             "isolationForest": any(r["patternScore"] is not None for r in results),
         },
+    }
+
+
+@app.post("/tone", dependencies=[Depends(check_api_key)])
+def tone(body: ToneRequest) -> dict:
+    """Says whether each comment sounds like its stars. Evidence only: it never flags anyone."""
+    if not TONE.ready:
+        if TONE.error:
+            raise HTTPException(status_code=500, detail=f"The tone model could not be built: {TONE.error}")
+        raise HTTPException(status_code=503, detail="The tone model is still loading. Try again in a minute.")
+    results = TONE.judge([(c.text, c.stars) for c in body.comments])
+    return {
+        "comments": [{"id": c.id, **r} for c, r in zip(body.comments, results)],
+        "model": {"version": VERSION, "name": "tfidf-logreg-sst-cr"},
     }

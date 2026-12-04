@@ -56,3 +56,26 @@ Only **technical elements** are used: each gets a grade of execution from -3 to 
 FairView's own analysis (`app/analysis.py`) run on `pieces.csv`, one row per judge-skater pair: `n` (performances), `mean_gap`, `relative_gap` (the pair's gap minus the judge's gap with his other skaters), `gap_std`, `big_gap_share`, `manager_avg`, `client_avg`, engineered `abs_mean_gap` and `abs_relative_gap`, then FairView's `eligible`, `z`, `flagged`, `direction`, `pattern_score`, and the label `same_nation`. A pair is `eligible` with 3 or more performances (the app needs 10 pieces of work; a judge sees the same skater only about twice here).
 
 Exploration: [`../notebooks/eda.ipynb`](../notebooks/eda.ipynb).
+
+---
+
+# Tone-check data: real text labelled by people
+
+Used by the tone check (`app/tone.py`): does a rating's comment sound like its stars? Copied unchanged into `raw/sentiment/` (8.4 MB).
+
+| File | What | Rows | Labels | Used for |
+| --- | --- | ---: | --- | --- |
+| `stsa.fine.phrases.train` | **Stanford Sentiment Treebank (SST)**: every labelled phrase of the 8,544 training sentences (movie reviews), Socher et al., 2013 | 156,817 | 5 levels | training |
+| `stsa.fine.train`, `.dev`, `.test` | SST sentences | 8,544 / 1,101 / 2,210 | 5 levels | test (`.test`); EDA |
+| `custrev.all` | **Customer Review data (CR)**: sentences from reviews of cameras, MP3 players and other products, Hu and Liu, 2004 | 3,775 (4 empty, dropped) | positive / negative | training (research: 70/30 split) |
+| `yelp_labelled.txt`, `amazon_cells_labelled.txt` | **UCI Sentiment Labelled Sentences**: 1,000 Yelp and 1,000 Amazon review sentences, Kotzias et al., 2015 | 2,000 | positive / negative | **unseen test only** |
+
+SST levels map to tone as: very negative and negative → negative, neutral → neutral, positive and very positive → positive.
+
+**Where from:**
+- SST and CR: [harvardnlp/sent-conv-torch](https://github.com/harvardnlp/sent-conv-torch) (commit `d61ded0`, MIT licence), which packages them as used in Kim (2014). Originals: [nlp.stanford.edu/sentiment](https://nlp.stanford.edu/sentiment/) and [Bing Liu's opinion mining page](https://www.cs.uic.edu/~liub/FBS/sentiment-analysis.html), both released by their authors for research.
+- UCI: [athrvkk/UCI-Sentiment-Analysis](https://github.com/athrvkk/UCI-Sentiment-Analysis) (commit `122d636`, MIT), a copy of the [UCI Machine Learning Repository dataset](https://archive.ics.uci.edu/dataset/331/sentiment+labelled+sentences) (CC BY 4.0).
+
+**Limits.** None of this is feedback on delivered work: no public dataset of rated work comments exists. Reviews are people judging something they received, the closest real stand-in. English only.
+
+Exploration: [`../notebooks/sentiment.ipynb`](../notebooks/sentiment.ipynb). Model comparison: [`../reports/sentiment_comparison.md`](../reports/sentiment_comparison.md).

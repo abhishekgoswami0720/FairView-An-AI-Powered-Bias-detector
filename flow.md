@@ -44,6 +44,8 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `ml/`: `python -m research.evaluate` | `research/evaluate.py` | Builds the same frames, scores the z-score, naive rule and Isolation Forest against the same-country label, sweeps the threshold, compares element- vs performance-level pieces, writes `reports/evaluation.md` |
 | `ml/`: `python -m research.train_models` | `research/train_models.py` | Builds the eligible pairs, splits them by judge, trains Logistic Regression and Random Forest, compares every method on unseen judges, writes `reports/model_comparison.md` |
 | `ml/notebooks/eda.ipynb` (Jupyter) | the notebook | Calls `research/dataset.py` to build the frames, then draws the EDA charts with matplotlib |
+| `ml/`: `python -m research.sentiment` | `research/sentiment.py` | Reads the labelled text in `data/raw/sentiment/`, trains VADER (nothing to train), Naive Bayes and the logistic regression from `app/tone.py` on the same data, tests them on SST, held-out CR and the unseen UCI sentences, sweeps the confidence threshold, writes `reports/sentiment_comparison.md` |
+| `ml/notebooks/sentiment.ipynb` (Jupyter) | the notebook | EDA of the tone-check data: quality, label balance, lengths, why `n't` becomes `not`, tone words |
 | `client/`: `npm run dev` | `index.html` → `src/main.jsx` | Starts the web app on port 5173; `/api` calls go to port 5000 |
 | `client/`: `npm run build` | `vite.config.js` | Builds the web app into `client/dist/` |
 | GitHub: every push to `main` and every pull request | `.github/workflows/ci.yml` | Runs three jobs side by side: `server/` `npm ci` + `npm test`, `ml/` `pip install` + `pytest`, `client/` `npm ci` + `npm run build` (section 14) |
@@ -106,7 +108,7 @@ There are no models: the tables, their rules and the lock live in the database (
 | | `views.js` | `db`, `db/rows` | `routes/tasks.js`, `projects.js`, `insights.js`, `gapCards.js` |
 | | `emails.js` → `mailer.js` | nodemailer (only with `SMTP_URL`), `links` | `workflow.js`, `accounts.js`, `reminders.js` |
 | | `links.js` | Node `crypto`, `config/env` | `emails.js`, `workflow.js`, `accounts.js`, `seed.js` |
-| Schema | `server/db/migrations/001_init.sql`: 9 tables, constraints, `lock_record` and `keep_fixed` triggers, row level security | PostgreSQL | `db/migrate.js` |
+| Schema | `server/db/migrations/001_init.sql`: 9 tables, constraints, `lock_record` and `keep_fixed` triggers, row level security. `002_rating_tones.sql`: the tone check's results (D-77) | PostgreSQL | `db/migrate.js` |
 | Utils | `audit.js`, `httpError.js`, `sameId.js`, `validate.js` | `db` (audit only) | routes, services, middleware |
 
 ## 6. The path of every request
@@ -361,8 +363,17 @@ analysis.schedule(org)          after each client rating; waits 3 s so a burst g
        │       flagged, no open card, and (never carded or ≥ 5 new ratings since the last card)
        │                           → insert gap_cards (snapshot = latest = stats)
        │                             on conflict (one open card per pair) do nothing; audit 'gapcard.create'
-       └─ update organizations set analysis_last_run_at, _status ok|failed, _pairs_analysed | _error
+       ├─ update organizations set analysis_last_run_at, _status ok|failed, _pairs_analysed | _error
+       └─ updateTones(org)      only after a successful run; never throws (D-77)
+             commentsWithoutTone(org)   manager and client comments with no rating_tones row, oldest first, up to 2,000
+             POST ML_URL/tone {comments: [{id: 'manager:<task id>', text, stars}]}
+               503 (model still loading) → {status: 'loading'}, try on the next run
+               other error              → {status: 'failed'}, logged; the gap analysis result stands
+             insert rating_tones (tone, confidence, disagrees, model) from jsonb_to_recordset,
+               on conflict (task_id, side) do nothing
 ```
+
+The tone check is shown only on the HR Gap Card: `views.gapCardDetail()` left-joins `rating_tones` for each rating (`managerTone`, `clientTone`) and counts them (`current.tone`); `GapCards.jsx` shows the count (`ToneSummary`) and a note after each disagreeing comment (`ToneNote`). No manager or employee view reads `rating_tones`.
 
 Inside the ML service (`ml/app/`):
 
@@ -380,6 +391,22 @@ main.py   POST /analyze
        │     eligible, flagged (|z| ≥ threshold, default 2.5), direction
        └─ _add_pattern_scores()               ≥ 6 pairs: IsolationForest on 6 features per pair,
                                               patternScore = -score_samples (0..1, ~0.5 ordinary)
+```
+
+```
+main.py   start-up (lifespan) → tone.MODEL.start(): a background thread loads the model from
+          ml/.cache/tone-<hash>.joblib, or trains it (~20 s) and saves it there. The hash covers
+          the training files, tone.py and the scikit-learn version, so any change retrains.
+main.py   GET /health → toneModel: loading | ready | failed
+main.py   POST /tone
+  ├─ check_api_key()
+  ├─ ToneRequest (pydantic)     up to 5,000 comments, 1-1,000 characters, stars 1-5 → else 422
+  ├─ model not ready?           503 "still loading" (or 500 if building it failed)
+  └─ tone.MODEL.judge([(text, stars)])
+       ├─ pipeline: normalise() (lower-case, n't → not, split punctuation)
+       │            → TfidfVectorizer(words + word pairs) → LogisticRegression (3 classes)
+       ├─ tone = most likely of negative / neutral / positive, with its probability
+       └─ disagrees(stars, probabilities): stars ≥ 4 and negative ≥ 0.8, or stars ≤ 2 and positive ≥ 0.8
 ```
 
 ## 12. The web app (`client/`)
@@ -456,7 +483,9 @@ npm run reminders                                src/scripts/reminders.js  (run 
 | `integration/workflow.test.js` | The whole loop, blind rating, links (typos, two clicks, expiry, resend) and audit |
 | `integration/visibility.test.js` | Who sees what, company isolation, the lock through the API and the database |
 | `integration/analysis.test.js` | Gap Cards with a fake ML service, re-flag rule, failures, overview numbers |
+| `integration/tones.test.js` | The tone check with a fake ML service: 503 and failures never break the gap analysis, each comment is judged once, HR sees tones on the Gap Card, managers and employees never do |
+| `integration/timeouts.test.js` | A query slower than the time limit fails with 503 instead of hanging (D-76) |
 
-**ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges).
+**ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges), `test_tone.py` (`n't` becomes `not`, the disagree rule, 503 while loading, the real model on clear praise and criticism, input limits).
 
 **On GitHub (`.github/workflows/ci.yml`):** the same commands run on every push to `main` and on every pull request, in three parallel jobs (API tests, ML tests, web app build). `npm ci` installs PostgreSQL itself (the `embedded-postgres` package), so the API tests need no database service. A failing job turns the README's CI badge red.

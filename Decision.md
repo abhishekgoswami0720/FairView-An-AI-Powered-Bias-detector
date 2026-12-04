@@ -92,8 +92,9 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-74 | Tests and the demo run on a throw-away real PostgreSQL | Done |
 | D-75 | Dialogs ignore the late close event from React's dev double-mount | Done |
 | D-76 | Time limits on database queries and browser requests | Done |
+| D-77 | Tone check: do a comment's words match its stars? Evidence for HR only | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
-| PL-05 | Sentiment check | Deferred |
+| PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
 
 ---
@@ -611,6 +612,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Instead of:** A server-side `statement_timeout` (sent to Supabase's pooler as a startup setting, which the pooler may not pass on, and it does not help when the connection itself is dead) or retrying automatically (a retried write could run twice; the user retrying after a clear message is safer).
 - **Trade-off accepted:** A genuinely slow query over 15 s now fails instead of finishing. Nothing in the app comes close today; the gap analysis waits on the ML service with its own 20 s limit, outside the database. The cause above is the most likely one, not proven; the time limits make any future hang visible either way.
 
+### D-77 · Tone check: do a comment's words match its stars? Evidence for HR only
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/app/tone.py`, `ml/app/main.py` (`POST /tone`), `ml/research/sentiment.py`, `ml/notebooks/sentiment.ipynb`, `ml/reports/sentiment_comparison.md`, `ml/data/raw/sentiment/`, `server/db/migrations/002_rating_tones.sql`, `server/src/services/analysis.js` (`updateTones`), `server/src/services/views.js` (`gapCardDetail`), `client/src/pages/hr/GapCards.jsx`, `server/src/scripts/seed.js` · Replaces PL-05's "deferred"
+- **Decision:** After each gap analysis run, every rating comment not yet judged is sent to the ML service's `/tone`. A TF-IDF (words and word pairs) + logistic regression model, trained on real human-labelled text (Stanford Sentiment Treebank phrases and the Customer Review data), says whether the comment sounds negative, neutral or positive. The comment "disagrees" with its stars only when the model is at least 80% sure: 4-5 stars with clearly negative words, or 1-2 stars with clearly positive words; 3 stars never disagrees. The result is stored in `rating_tones` (one row per comment, with the model's name) and shown only to HR, on the Gap Card: a count in the summary ("In 2 of Rahul's 8 comments, the words and the stars disagree") and a note next to each such comment. It never raises a Gap Card. The demo company's biased manager now writes comments that follow the real quality of the work while his stars follow his bias, so the pattern is visible in the demo.
+- **Why:** The synopsis listed the sentiment check (a "Could") and the product brief had cut it as "AI for show". Built this way it adds something the stars cannot: a manager who writes "Excellent work, well tested" and gives 2 stars has contradicted himself in his own words, which is a concrete question HR can ask. Evidence-only, because the model is not trained on workplace text. On a real dataset it never saw (2,000 UCI Yelp and Amazon sentences), its calls at 80% confidence are right 96% of the time, and 90% on held-out product reviews; it beat VADER (a ready-made word-list model) and Naive Bayes on every test (`ml/reports/sentiment_comparison.md`). The 0.8 threshold follows objective O3: a wrong note about a manager is worse than a missed one.
+- **Instead of:** DistilBERT, which the synopsis planned with this model as the fallback. It could not be downloaded in the build environment (Hugging Face is not reachable there), it would add about 260 MB plus PyTorch to a service meant for free hosting, and the simpler model already meets the bar for evidence-only use. Also instead of: showing tone to the manager or employee (it would read as an accusation from a model), or letting it raise cards (not reliable enough on workplace language).
+- **Trade-off accepted:** The model reads praise well but misses much workplace criticism ("Late and needed rework" comes out neutral, below the threshold), so today it mostly catches praise with low stars, not criticism with high stars. The threshold keeps those misses silent rather than wrong. Training takes about 20 seconds, so the ML service builds the model in the background at start-up and caches it in `ml/.cache/` (keyed to the data, the code and the scikit-learn version); until then `/tone` answers 503 and the comments are judged on the next run. English only. 8.4 MB of text data added to the repository.
+
 ## Known gaps (left on purpose for now)
 
 | Gap | What could go wrong | Status |
@@ -631,6 +639,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 | Client contact could be a friend's email (D-46) | A manager rates through someone he knows | Open: domain checks, HR review of contacts |
 | Forwarded rating links (D-42) | Someone other than the client rates | Open |
 | No data-deletion process (D-59) | Privacy requests | Open |
+| Tone check misses much workplace criticism (D-77) | "Criticism with high stars" is rarely shown | Open: retrain on real workplace comments from a pilot company |
 
 ## Planned (from the synopsis)
 
@@ -640,7 +649,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 | PL-02 | ML as a separate Python service (FastAPI) | Done (D-54) |
 | PL-03 | Z-score gap analysis first | Done, threshold changed to 2.5 (D-52) |
 | PL-04 | Isolation Forest second | Done, as a ranking only (D-53) |
-| PL-05 | Sentiment check on feedback text (DistilBERT, TF-IDF fallback) | Deferred: the first feature to drop in the synopsis, and the core loop matters more |
+| PL-05 | Sentiment check on feedback text (DistilBERT, TF-IDF fallback) | Done as the tone check, with the TF-IDF + logistic regression model; evidence only (D-77) |
 
 ## Proposed (from the Problem and USP doc)
 
