@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "python3 -m pip install -q -r requirements.txt && python3 -c \"from app.tone import MODEL; assert MODEL.wait(), MODEL.error; print('tone model built')\"",
+  "buildCommand": "(python3 -c 'import sklearn' 2>/dev/null || python3 -m pip install -q --break-system-packages -r requirements.txt) && python3 -c \"from app.tone import MODEL; assert MODEL.wait(), MODEL.error; print('tone model built')\"",
   "outputDirectory": ".",
   "functions": {
     "api/index.py": {
@@ -9,5 +9,10 @@
       "excludeFiles": "{data/raw/*.csv,data/*.csv,notebooks/**,reports/**,research/**,tests/**}"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ]
 }
