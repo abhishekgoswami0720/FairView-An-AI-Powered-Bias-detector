@@ -1,56 +1,66 @@
 # FairView: machine learning implementation
 
-How the gap analysis works, from the data to the app, in eight parts. Every number here comes from a script in this folder and can be reproduced with the commands in part 6.
+How the gap analysis works, from the data to the app, in eight parts. Every number here comes from a script in this folder, run on **real data**, and can be reproduced with the commands in part 6.
 
-**Short version:** for each piece of work, *gap = manager stars − client stars*. A **z-score** compares one employee's gaps with the same manager's gaps for his other employees, and raises a Gap Card at |z| ≥ 2.5. **Isolation Forest** sorts the cards. On synthetic companies, the z-score finds 76% of biased pairs with 83% precision (15 rated pieces of work, 1-star bias). A Random Forest trained with perfect labels does no better (F1 0.83 vs 0.82), so the app keeps the method that needs no labels.
+**Short version:** for each piece of work, *gap = manager's rating − client's rating*. A **z-score** compares one employee's gaps with the same manager's gaps for his other employees, and raises a Gap Card at |z| ≥ 2.5. **Isolation Forest** sorts the cards. Tested on 136,861 real judging scores, without being told anyone's nationality, FairView singled out judges scoring skaters from their own country, a documented bias: 8 of the 10 pairs it flagged were same-country, while only 0.3% of the other pairs were flagged. Trained models with labels did not beat it.
 
 ---
 
 ## 1. Dataset and its source
 
-- **What the app analyses:** one record per piece of work rated by both sides: `(manager, employee, manager stars 1-5, client stars 1-5)`. In the app these come from MongoDB.
-- **What the models are built and tested on:** a **synthetic dataset**, [`data/ratings.csv`](data/ratings.csv) (32,400 rated pieces of work) and [`data/pairs.csv`](data/pairs.csv) (2,160 manager-employee pairs, 341 biased), made by [`sim/dataset.py`](sim/dataset.py) from the simulator [`sim/simulate.py`](sim/simulate.py).
-- **Why synthetic:** no public dataset pairs a manager's and a client's rating of the same work, and no real dataset says which ratings were unfair. The simulator knows the truth, so accuracy can be measured. Full description and columns: [`data/README.md`](data/README.md).
-- **Limit:** synthetic data shows the method works and how to set it. It does not show how real people rate; that needs a pilot.
+- **What the app analyses:** one record per piece of work rated by both sides: `(manager, employee, manager's rating, client's rating)`. In the app these come from MongoDB.
+- **What the method is built and tested on:** real scores from the **International Skating Union (ISU)**, 17 international figure skating competitions (Grand Prix events and Finals 2016-2017, and the 2017 European, Four Continents and World Championships). Published by the ISU as PDFs, extracted to CSV by **BuzzFeed News**, licence **CC BY 4.0**. Raw files: [`data/raw/`](data/raw/). Full description and columns: [`data/README.md`](data/README.md).
+- **Size:** 136,861 element grades from 214 judges (43 countries) for 319 skaters (49 countries), in 1,726 performances. Built into [`data/pieces.csv`](data/pieces.csv) (15,526 judge × performance rows) and [`data/pairs.csv`](data/pairs.csv) (7,595 judge-skater pairs) by [`research/dataset.py`](research/dataset.py).
+- **Why this data:** companies don't publish appraisals, and no public dataset has a manager's and a client's rating of the same work. Skating has the same structure with real people:
+
+| FairView | In the skating data |
+| --- | --- |
+| Manager, the rater being checked | One judge |
+| Employee | One skater |
+| Client, an independent view of the same work | The average of the *other* judges on the same elements |
+| One piece of work | One performance |
+| Known source of bias (only to check results) | Judge and skater from the same country, documented in research and press |
+
+- **Limit:** this is real rater bias in sport, not in a workplace. The label marks a known source of bias, not proof in every pair. How managers and clients behave can only be measured with a company (a pilot).
 
 ## 2. Data preprocessing and feature engineering
 
-Done in [`app/analysis.py`](app/analysis.py) (the app) and [`sim/dataset.py`](sim/dataset.py) (the dataset).
-
-| Step | What and why |
-| --- | --- |
-| Keep only pieces of work rated by both sides | A gap needs both ratings |
-| **Gap** = manager stars − client stars | The core signal: how far the manager is from what the client saw |
-| Group by manager-employee pair | Bias is about one manager and one person |
-| Minimum data: 10 pieces for the pair, 10 for the manager's other employees | One gap is noise (EDA part 3); below this the test is unreliable |
-| **Relative gap** = pair's gap − same manager's gap for his others | Removes a manager who is simply strict or generous with everyone |
-| Spread floor of 0.5 stars | Stops a pair with identical gaps from getting an infinite z-score |
-| Leave-out rounds (up to 3) | The most extreme flagged employee of each manager is removed from colleagues' comparison, so one favourite can't make the team look under-rated |
-| **Engineered features** for the models: `gap_std`, `big_gap_share` (share of gaps ≥ 2 stars), `manager_avg`, `client_avg`, `abs_mean_gap`, `abs_relative_gap` | Bias goes up *or* down, so "far from zero either way" (absolute value) carries the signal; signed gaps don't (EDA part 7) |
-| Standard scaling | For Logistic Regression only (in a pipeline, fitted on training data only) |
+| Step | What and why | Where |
+| --- | --- | --- |
+| Join 5 raw tables | Scores → elements → performances → judges → judges' countries. Every score matched (0 unmatched) | `research/dataset.py` |
+| Keep technical elements only | Graded -3 to +3 by every judge, like a star rating of one piece of work; program components use a different scale | `research/dataset.py` |
+| **Leave-one-out panel average** | The "client" is the average of the *other* judges, so a judge never counts towards his own comparison | `research/dataset.py` |
+| **One performance = one piece of work** | A judge's grades within one performance move together (ICC 0.19, EDA part 3); counting each element as separate evidence over-flags (part 7) | `research/dataset.py` |
+| **Gap** = judge − panel | The core signal | both |
+| Group by judge-skater pair, minimum data | 3 performances per pair here (10 pieces of work in the app), 10 for the judge's other skaters | `app/analysis.py` |
+| **Relative gap** = pair's gap − same judge's gap for his others | Removes a judge (manager) who is harsh or generous with everyone | `app/analysis.py` |
+| Spread floor of 0.5 | Stops a pair with identical gaps from getting an infinite z-score | `app/analysis.py` |
+| Leave-out rounds (up to 3) | The most extreme flagged person of each manager is removed from colleagues' comparison, so one favourite can't distort the rest | `app/analysis.py` |
+| **Engineered features** for the trained models: `gap_std`, `big_gap_share`, `manager_avg`, `client_avg`, `abs_mean_gap`, `abs_relative_gap` | Bias can go up or down; absolute values let a linear model see "far from zero either way" | `research/dataset.py` |
+| Standard scaling | Logistic Regression only, fitted on training data inside a pipeline | `research/train_models.py` |
 
 ## 3. Exploratory data analysis
 
 Notebook with charts and outputs: [`notebooks/eda.ipynb`](notebooks/eda.ipynb). Findings:
 
-1. The data is clean: no missing values, no duplicates, all ratings 1-5. Managers average 3.59 stars, clients 3.61.
-2. **One piece of work proves nothing:** even fair pairs' gaps spread about ±1 star (standard deviation 0.94). Hence the 10-piece minimum.
-3. **Managers differ in strictness:** with fairly treated employees, a manager's average gap ranges from −1.4 to +0.9 stars. A fixed "1-star gap" rule would flag strict managers, not biased ones.
-4. **Comparing with the same manager's other employees** narrows fair pairs from a spread of 0.40 to 0.27 stars, while biased pairs stay about 0.9 stars away.
-5. **Signed gaps barely correlate with bias; absolute ones do** (0.75 for the absolute relative gap).
-6. At |z| ≥ 2.5, 3% of fair pairs and 79% of biased pairs are flagged.
+1. **Clean data:** no missing values, no duplicate scores, all grades between -3 and +3, panels of 9 judges.
+2. **Skewed scale:** most grades are +1 or +2 (mean 0.70), so a judge must be compared with the panel on the same work, never with a fixed number.
+3. **Elements of one performance are not independent:** intraclass correlation 0.19; about 9 elements carry the evidence of about 3.6. Hence one performance = one piece of work.
+4. **The bias is visible:** on same-country performances the judge is **+0.25** grades above the other judges; on the rest, -0.02.
+5. **Judges differ in strictness:** a judge's average gap with other countries' skaters ranges from -0.43 to +0.33 grades, so a fixed "half a grade" rule would flag strict or generous judges.
+6. **Comparing with the same judge's other skaters** narrows the other pairs (spread 0.226 → 0.200) and pushes same-country pairs further out (+0.317).
+7. **z-score:** same-country pairs average +1.36, others -0.11.
+8. **Feature correlation with the label:** the signed relative gap is strongest (0.50).
 
 ## 4. Machine learning algorithms implemented
 
 | Algorithm | Type | Where | Role |
 | --- | --- | --- | --- |
-| **z-score test** (Welch-style standard error) with leave-out rounds | Statistical test, no training | `app/analysis.py` | **Raises a Gap Card** when \|z\| ≥ 2.5 |
-| **Isolation Forest** (scikit-learn, 200 trees, 6 features) | Unsupervised anomaly detection | `app/analysis.py` | **Sorts** cards by how unusual the pair's pattern is (0.5 ordinary, higher unusual) |
-| Naive rule: \|average gap\| ≥ 1 star | Baseline | `sim/evaluate.py`, `sim/train_models.py` | Comparison only |
-| **Logistic Regression** (balanced classes, scaled features) | Supervised | `sim/train_models.py` | Benchmark: what a trained model could do with labels |
-| **Random Forest** (300 trees, min leaf 5, balanced classes) | Supervised | `sim/train_models.py` | Benchmark |
-
-z-score for one pair:
+| **z-score test** (Welch-style standard error) with leave-out rounds | Statistical test, no training | `app/analysis.py` | **Raises a Gap Card** at \|z\| ≥ 2.5 |
+| **Isolation Forest** (scikit-learn, 200 trees, 6 features) | Unsupervised anomaly detection | `app/analysis.py` | **Sorts** cards by how unusual the pair looks (0.5 ordinary, higher unusual) |
+| Naive rule: \|average gap\| ≥ 0.5 grade | Baseline | `research/` | Comparison only |
+| **Logistic Regression** (balanced classes, scaled features) | Supervised | `research/train_models.py` | Benchmark: what training on labels would add |
+| **Random Forest** (300 trees, min leaf 5, balanced classes) | Supervised | `research/train_models.py` | Benchmark |
 
 ```
 z = (mean gap of this employee − mean gap of the manager's other employees)
@@ -59,54 +69,62 @@ z = (mean gap of this employee − mean gap of the manager's other employees)
 
 ## 5. Justification for the algorithm selection
 
-- **The z-score compares a manager with himself.** A manager who is strict with everyone raises nothing; one who treats *one* person differently from how clients see that person does. That is exactly the question FairView asks.
-- **It needs no labels.** No company knows which of its ratings were unfair, so a supervised model can't be trained on real data. The z-score works the same on any company from day one.
-- **It is explainable.** HR sees "Rahul rates Priya 1.5 stars below clients, but his others 0.2 above." A card about a real person must be explainable and challengeable.
-- **Training doesn't beat it.** Given perfect synthetic labels, Random Forest reaches F1 0.83 vs the z-score's 0.82, with more false alarms (5% vs 3%). Its most important feature was the absolute relative gap, the quantity the z-score measures (part 7).
-- **Isolation Forest only sorts.** On its own it finds about a third of biased pairs (high precision, low recall), and its score is hard to explain. It is useful for putting the strangest cards first.
-- **Threshold 2.5, not 2.0:** at 2.0 about 3 in 10 cards were false alarms; at 2.5 about 2 in 10. A false alarm about a real person costs more than a missed one.
+- **It compares a rater with himself.** A judge or manager who is strict with everyone raises nothing; one who treats *one* person differently from how others see that person's work does. On real data, the naive rule that ignores this flagged 3.3% of other pairs for a lift of 4.9x; the z-score flagged 0.3% for a lift of 27x.
+- **It needs no labels.** No company knows which of its ratings were unfair. The z-score found the home-country bias without being told anyone's country.
+- **Training doesn't beat it.** Given real labels, at the same 5% false-alarm rate, the z-score found 59% of same-country pairs on unseen judges; Logistic Regression 49%, Random Forest 37% (part 7).
+- **It is explainable.** The result reads as one sentence, such as "this manager rates Priya well below what clients give her, while he rates his others close to clients", which HR can check and challenge.
+- **Isolation Forest only sorts.** On real data it barely separates same-country pairs (AUC 0.65): it finds pairs that look unusual in general, not a rater treating one person differently.
+- **Threshold 2.5:** at 2.0, 1.8% of other pairs were flagged; at 2.5, 0.3%. A card about a real person must rarely be wrong.
 
 ## 6. Model training and testing
 
-- **z-score:** nothing to train. It is tested on 60 synthetic companies per setting ([`sim/evaluate.py`](sim/evaluate.py)), over a grid of 5-30 pieces of work and 0.5-1.5-star bias, with a fixed seed.
-- **Isolation Forest:** unsupervised, fitted fresh on each company's own pairs every time the analysis runs.
-- **Supervised models** ([`sim/train_models.py`](sim/train_models.py)):
-  - **Training set:** 150 companies (seed 101). **Test set:** 100 *different* companies (seed 202).
-  - The split is **by company**, never by pair, because pairs in one company share a manager and clients; splitting inside a company would leak information.
-  - **5-fold cross-validation** on the training companies with `GroupKFold` (folds split by company): AUC 0.973 ± 0.010 (Logistic Regression), 0.980 ± 0.006 (Random Forest).
-  - **Robustness test:** trained on 1-star bias, tested on 0.5- and 1.5-star bias.
-- **Automated tests:** 22 in [`tests/`](tests/), run on every push by GitHub Actions.
+- **z-score:** nothing to train. Tested on all 878 judge-skater pairs with enough data ([`research/evaluate.py`](research/evaluate.py)).
+- **Isolation Forest:** unsupervised, fitted fresh on the pairs each time the analysis runs.
+- **Supervised models** ([`research/train_models.py`](research/train_models.py)), label = same country:
+  - **Training set:** 65 judges, 606 pairs (71 same-country). **Test set:** 28 *other* judges, 272 pairs (41 same-country).
+  - The split is **by judge**, never by pair, so a model can't succeed by memorising one judge's habits.
+  - **5-fold cross-validation** with `GroupKFold` by judge.
+- **Automated tests:** 22 in [`tests/`](tests/), including checks on the real data (joins, leave-one-out panel, one row per performance, and that FairView ranks same-country pairs higher). They run on every push.
 
-Reproduce everything:
+Reproduce everything (about 20 seconds):
 
 ```bash
 cd ml
 pip install -r requirements-notebook.txt
-python -m sim.dataset         # data/ratings.csv, data/pairs.csv
-python -m sim.evaluate        # reports/evaluation.md (about 5 minutes)
-python -m sim.train_models    # reports/model_comparison.md (about 1.5 minutes)
-python -m pytest              # 22 tests
+python -m research.dataset        # data/pieces.csv, data/pairs.csv (and data/scores.csv)
+python -m research.evaluate       # reports/evaluation.md
+python -m research.train_models   # reports/model_comparison.md
+python -m pytest                  # 22 tests
 jupyter notebook notebooks/eda.ipynb
 ```
 
 ## 7. Model comparison and evaluation metrics
 
-**Metrics:** precision (of flagged pairs, the share really biased), recall (of biased pairs, the share flagged), F1 (balance of the two), false-alarm rate (of fair pairs, the share flagged anyway), AUC (how well the score ranks biased above fair; 0.5 is a coin flip), and confusion matrices.
+**Metrics:** precision, recall, F1, false-alarm rate, AUC, recall at a fixed 5% false-alarm rate, confusion matrices, and lift (how many times more often same-country pairs are flagged than others). **Precision is a lower bound and false alarms an upper bound**, because the label doesn't capture every bias.
 
-Test companies, 15 pieces of work per pair, 1-star bias ([`reports/model_comparison.md`](reports/model_comparison.md)):
+All 878 pairs ([`reports/evaluation.md`](reports/evaluation.md)):
 
-| Method | Needs labels? | Precision | Recall | F1 | False alarms | AUC |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| **z-score (FairView)** | no | 82% | 81% | 0.82 | 3% | 0.96 |
-| Naive gap ≥ 1 star | no | 81% | 47% | 0.59 | 2% | 0.90 |
-| Isolation Forest ≥ 0.6 | no | 85% | 30% | 0.44 | 1% | 0.91 |
-| Logistic Regression | yes | 71% | 90% | 0.79 | 7% | 0.97 |
-| Random Forest | yes | 78% | 89% | 0.83 | 5% | 0.98 |
+| Method | Pairs flagged | Same-country flagged | Other pairs flagged | Lift | Precision |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **z-score (FairView)** | 10 | 7.1% | 0.3% | 27x | 80% |
+| Naive gap ≥ 0.5 | 43 | 16.1% | 3.3% | 4.9x | 42% |
+| Isolation Forest ≥ 0.6 | 10 | 3.6% | 0.8% | 4.6x | 40% |
 
-More results:
-- **How much data is needed** ([`reports/evaluation.md`](reports/evaluation.md), 1-star bias): z-score recall rises from 67% at 10 pieces of work to 89% at 20, with false alarms steady at about 3%.
-- **Small biases are hard:** at 0.5 star, every method misses most biased pairs (z-score recall 28%, Random Forest 35%).
-- **When bias is rare** (5% of pairs), precision falls to 75%: more of the cards are false alarms.
+Unseen test judges ([`reports/model_comparison.md`](reports/model_comparison.md)):
+
+| Method | Needs labels? | Found at 5% false alarms | AUC (5-fold CV) | Recall / false alarms at its own cut-off |
+| --- | --- | ---: | --- | --- |
+| **z-score (FairView)** | no | **59%** | 0.889 ± 0.042 | 2% / 0% |
+| Naive gap ≥ 0.5 | no | 56% | | 17% / 3% |
+| Isolation Forest ≥ 0.6 | no | 10% | | 2% / 1% |
+| Logistic Regression | yes | 49% | 0.897 ± 0.026 | 78% / 26% |
+| Random Forest | yes | 37% | 0.870 ± 0.018 | 80% / 22% |
+
+What these say:
+- **The z-score ranks as well as trained models** (AUC about 0.89) and finds the most at a fixed false-alarm rate, with no labels.
+- **At 2.5 it is very cautious on this data** (few flags) because a judge sees a skater only about 3 times. In the app a pair needs 10 rated pieces of work before it is judged.
+- **Counting elements instead of performances breaks it:** treating each element as a separate piece of work, 14.1% of other pairs get flagged and the lift falls to 2.7x. Lesson for the product: count each real deliverable once (logged in Decision.md).
+- **Small numbers:** 10 flagged pairs and 41 same-country test pairs. The percentages are indicative, and the cross-validation spread shows how much they move.
 
 ## 8. Integration of the ML model with the application
 
@@ -120,9 +138,10 @@ Client rates a piece of work (React page)
   → Node creates a Gap Card for each new flagged pair; HR sees it in the app
 ```
 
-- **Separate service:** the ML runs in Python (FastAPI) and the app in Node, joined by one HTTP call. Each can be changed and tested on its own.
-- **Batching:** several client ratings in a row lead to one run, not one per rating.
-- **No repeated cards:** a pair that already has a card is not flagged again until 5 more pieces of work are rated.
-- **Failure-safe:** if the ML service is down, the run is recorded as failed and the rest of the app keeps working.
+- **The same `analyse()` function** runs in the app and in every real-data experiment here, so the evaluation tests the code HR actually relies on.
+- **Separate service:** Python (FastAPI) for the ML, Node for the app, joined by one HTTP call.
+- **Batching:** several client ratings in a row lead to one run.
+- **No repeated cards:** a pair with a card is not flagged again until 5 more pieces of work are rated.
+- **Failure-safe:** if the ML service is down, the run is recorded as failed and the app keeps working.
 - **Security:** the service checks a shared API key, and only the Node API calls it.
-- Code path in detail: [`../flow.md`](../flow.md). Design decisions: [`../Decision.md`](../Decision.md) (D-52 to D-55, D-67 to D-69).
+- Code path in detail: [`../flow.md`](../flow.md). Decisions: [`../Decision.md`](../Decision.md) (D-52 to D-55, D-67, D-70, D-71).

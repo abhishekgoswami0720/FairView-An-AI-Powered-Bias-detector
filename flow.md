@@ -39,10 +39,10 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `server/`: `npm test` | Jest → `tests/setup/globalSetup.js` | Starts an in-memory MongoDB, runs the tests (section 14) |
 | `ml/`: `uvicorn app.main:app --port 8000` | `app/main.py` | Starts the ML service on port 8000 |
 | `ml/`: `python -m pytest` | `tests/*.py` | ML tests |
-| `ml/`: `python -m sim.evaluate` | `sim/evaluate.py` | Measures the detector on made-up companies, writes `reports/evaluation.md` |
-| `ml/`: `python -m sim.dataset` | `sim/dataset.py` | Simulates 60 companies and writes `data/ratings.csv` and `data/pairs.csv` (calls `simulate_company()`, then `analyse()` per company for the pair features) |
-| `ml/`: `python -m sim.train_models` | `sim/train_models.py` | Builds training and test companies with `sim/dataset.py`, trains Logistic Regression and Random Forest, scores every method, writes `reports/model_comparison.md` |
-| `ml/notebooks/eda.ipynb` (Jupyter) | the notebook | Reads `data/*.csv` with pandas and draws the EDA charts; calls no app code |
+| `ml/`: `python -m research.dataset` | `research/dataset.py` | Reads the real ISU files in `data/raw/`, joins them (`ratings_frame()`), averages each judge's grades per performance (`pieces_frame()`), runs `analyse()` from `app/analysis.py` on every judge-skater pair (`pairs_frame()`), writes `data/pieces.csv`, `data/pairs.csv`, `data/scores.csv` |
+| `ml/`: `python -m research.evaluate` | `research/evaluate.py` | Builds the same frames, scores the z-score, naive rule and Isolation Forest against the same-country label, sweeps the threshold, compares element- vs performance-level pieces, writes `reports/evaluation.md` |
+| `ml/`: `python -m research.train_models` | `research/train_models.py` | Builds the eligible pairs, splits them by judge, trains Logistic Regression and Random Forest, compares every method on unseen judges, writes `reports/model_comparison.md` |
+| `ml/notebooks/eda.ipynb` (Jupyter) | the notebook | Calls `research/dataset.py` to build the frames, then draws the EDA charts with matplotlib |
 | `client/`: `npm run dev` | `index.html` → `src/main.jsx` | Starts the web app on port 5173; `/api` calls go to port 5000 |
 | `client/`: `npm run build` | `vite.config.js` | Builds the web app into `client/dist/` |
 | GitHub: every push to `main` and every pull request | `.github/workflows/ci.yml` | Runs three jobs side by side: `server/` `npm ci` + `npm test`, `ml/` `pip install` + `pytest`, `client/` `npm ci` + `npm run build` (section 14) |
@@ -444,6 +444,6 @@ npm run reminders                                src/scripts/reminders.js  (run 
 | `integration/visibility.test.js` | Who sees what, company isolation, the lock through the API and the database |
 | `integration/analysis.test.js` | Gap Cards with a fake ML service, re-flag rule, failures, overview numbers |
 
-**ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_simulation.py` (a quick version of the evaluation must reach set precision and recall), `test_dataset_models.py` (the CSV builders are clean and correctly labelled; every method is scored on unseen companies).
+**ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges).
 
 **On GitHub (`.github/workflows/ci.yml`):** the same commands run on every push to `main` and on every pull request, in three parallel jobs (API tests, ML tests, web app build). The API job sets `MONGOMS_DOWNLOAD_DIR` so the MongoDB program the tests start is cached between runs. A failing job turns the README's CI badge red.

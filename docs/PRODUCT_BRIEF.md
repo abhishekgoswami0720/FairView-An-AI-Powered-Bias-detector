@@ -7,7 +7,7 @@
 
 - **Problem:** in IT services, the client sees an engineer's work every two weeks, but the yearly rating comes from one manager's memory, and nobody checks it.
 - **What FairView does:** the manager rates each piece of work first, then the client rates the same work from an email link. Both ratings are locked. HR gets a Gap Card when one manager keeps rating one person far from what clients see.
-- **What's proven:** the whole loop works in code and in a browser, with 168 automated tests. The detector is measured on made-up data only.
+- **What's proven:** the whole loop works in code and in a browser, with 168 automated tests. The detector was tested on 136,861 real judging scores, where it found a documented bias without being told where to look; it has not been tried on a company's ratings.
 - **What isn't:** whether real clients will bother to rate. That is the first thing to test (section 9).
 
 ---
@@ -100,7 +100,7 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 | Rate limits on login and links | **Implemented in code**; switched off in tests | `server/src/middleware/rateLimits.js` |
 | Running on MongoDB Atlas | **Implemented in code**; it failed on the builder's laptop because of Atlas network settings, so the demo uses a temporary database | `server/src/config/db.js` |
 | Email in the demo | **Mocked**: emails are printed and shown on a "Dev outbox" page instead of being sent | `server/src/routes/dev.js` |
-| Detector accuracy | **Partial**: measured only on made-up companies | `ml/reports/evaluation.md` |
+| Detector accuracy | **Partial**: tested on real figure skating judging scores (8 of its 10 flags were judges scoring their own country's skaters; 0.3% of other pairs flagged), not yet on a company's ratings | `ml/reports/evaluation.md`, `ml/ML_REPORT.md` |
 | Rating inside Jira, hosted online, client email-domain checks, sentiment check on comments | **Planned** | `Decision.md` (known gaps and plans) |
 
 **Where the pitch and the code disagree:**
@@ -124,7 +124,7 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 
 **Tested against the closest alternative (360 feedback in HR tools):** those tools also ask clients, so "we ask the client" is **not** unique. What we did not find in them is the comparison: the same piece of work, rated by the manager first and by the client second, both locked, then compared for each manager and engineer pair. We can't prove no tool does this; we only didn't find one.
 
-**Is the advantage proven?** The mechanism exists and works in code. The outcome, that HR catches real unfair ratings, is shown only on made-up data. **One focused improvement** would earn a real advantage: run one pilot that measures (a) how many clients actually rate, and (b) how often HR agrees a Gap Card was worth raising.
+**Is the advantage proven?** The mechanism exists and works in code. On real judging scores, the method picked out a documented bias (judges favouring their own country's skaters) without being told where to look. Whether HR catches real unfair ratings at a company is not yet shown. **One focused improvement** would earn a real advantage: run one pilot that measures (a) how many clients actually rate, and (b) how often HR agrees a Gap Card was worth raising.
 
 ## 6. The smallest solution: three features
 

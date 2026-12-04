@@ -70,7 +70,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-52 | z-score method and threshold 2.5 | Done |
 | D-53 | Isolation Forest only ranks cards | Done |
 | D-54 | ML service contract and API key | Done |
-| D-55 | Synthetic evaluation of the detector | Done |
+| D-55 | Synthetic evaluation of the detector | Replaced by D-70 |
 | D-56 | Managers see their own comparison | Done |
 | D-57 | How HR reviews a Gap Card | Done |
 | D-58 | Client rating rate is HR's headline number | Done |
@@ -82,9 +82,11 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-64 | The client's page is built for 10 seconds on a phone | Done |
 | D-65 | `npm run demo`: a temporary database, no Atlas needed | Done |
 | D-66 | Every test runs on GitHub Actions on every push | Done |
-| D-67 | The synthetic dataset is saved as two documented CSV files | Done |
-| D-68 | An EDA notebook, committed with its outputs | Done |
-| D-69 | Supervised models are trained as a benchmark, not shipped | Done |
+| D-67 | The synthetic dataset is saved as two documented CSV files | Replaced by D-70 |
+| D-68 | An EDA notebook, committed with its outputs | Done (rebuilt on real data, D-70) |
+| D-69 | Supervised models are trained as a benchmark, not shipped | Done (rebuilt on real data, D-70) |
+| D-70 | Real judging data replaces the synthetic data | Done |
+| D-71 | One piece of work is one independent judgement | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Deferred |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -459,7 +461,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** Without `ML_API_KEY` the service is open, so it must never be reachable from the internet.
 
 ### D-55 · Synthetic evaluation of the detector
-- **Status:** Done · **Date:** 2026-11-17 · **Files:** `ml/sim/simulate.py`, `ml/sim/evaluate.py`, `ml/reports/evaluation.md`
+- **Status:** Replaced by D-70 · **Date:** 2026-11-17 · **Files:** `ml/sim/simulate.py`, `ml/sim/evaluate.py`, `ml/reports/evaluation.md`
 - **Decision:** A simulator makes up companies where we know which pairs are biased (true quality per employee, strict or generous managers and clients, rating noise, rounding to stars). The evaluation runs 60 companies per setting and reports precision, recall, false alarms and AUC, against a naive "gap of 1 star" rule and Isolation Forest alone.
 - **Result:** With 15 rated pieces of work and a bias of 1 star: about 8 in 10 flags are right and about 8 in 10 biased pairs are found, with about 3% false alarms. The naive rule finds only about 4 in 10.
 - **Trade-off accepted:** Made-up data shows the method works and how to tune it, not how it performs on real companies. A pilot with real data is the only real test. Numbers move a few points between runs.
@@ -533,7 +535,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** Each run takes a few minutes of GitHub's free CI time, and the first run downloads MongoDB. The evaluation (`python -m sim.evaluate`, about 5 minutes) is not run; the quick version inside `test_simulation.py` is.
 
 ### D-67 · The synthetic dataset is saved as two documented CSV files
-- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/sim/dataset.py`, `ml/data/ratings.csv`, `ml/data/pairs.csv`, `ml/data/README.md`
+- **Status:** Replaced by D-70 · **Date:** 2026-12-04 · **Files:** `ml/sim/dataset.py`, `ml/data/ratings.csv`, `ml/data/pairs.csv`, `ml/data/README.md`
 - **Decision:** `python -m sim.dataset` writes the simulator's output to `ml/data/`: one row per rated piece of work (32,400) and one row per manager-employee pair with every feature, FairView's own outputs and the true label (2,160). Fixed seed 7. `data/README.md` states the source, how each value is drawn and every column.
 - **Why:** Until now the data existed only inside a script's memory while it ran. Anyone reviewing the ML (an examiner, a contributor) needs a dataset they can open, explore and reuse, with its source stated plainly: synthetic, because no public data pairs a manager's and a client's rating of the same work, and no real data says which ratings were unfair.
 - **Instead of:** A public HR dataset (none has paired manager/client ratings of the same work, or ground truth about bias), or generating data inside each script only (nothing to inspect).
@@ -553,6 +555,20 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Instead of:** Shipping the Random Forest (needs labels no company has; harder to explain to HR; no better here), or not comparing at all (the choice would rest on argument only).
 - **Trade-off accepted:** The benchmark is only as realistic as the simulator. About 1.5 minutes to run; the tests use a much smaller version.
 
+
+### D-70 · Real judging data replaces the synthetic data
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/data/raw/`, `ml/data/README.md`, `ml/research/dataset.py`, `ml/research/evaluate.py`, `ml/research/train_models.py`, `ml/notebooks/eda.ipynb`, `ml/reports/`, `ml/tests/test_real_data.py`, `ml/app/analysis.py` (comment only) · Replaces D-55 and D-67; rebuilds D-68 and D-69; removes `ml/sim/`
+- **Decision:** All ML evidence now comes from real data: 136,861 ISU figure skating judge scores from 17 competitions (October 2016 to December 2017), published by the ISU and structured by BuzzFeed News under CC BY 4.0. A judge plays the manager, the skater the employee, the other judges' leave-one-out average the client, and one performance one piece of work. A judge scoring a skater from his own country is the label: a documented source of bias, used only to check results, never given to FairView. The dataset, EDA, evaluation, threshold check and trained-model benchmark were all rebuilt on it, and the simulator was removed. The app's demo company (D-50) stays: it is sample data to log in with, not evidence.
+- **Why:** Made-up data can only show that a method works on the assumptions it was built from. Real scores from real people test it against real behaviour. Result: without knowing anyone's country, FairView flagged 10 of 878 pairs, 8 of them same-country, and only 0.3% of other pairs (lift 27x, AUC 0.89). On unseen judges, at the same 5% false-alarm rate, it found 59% of same-country pairs against 49% (Logistic Regression) and 37% (Random Forest) trained with the labels.
+- **Instead of:** Public HR datasets (none pairs a manager's and a client's rating of the same work; IBM's attrition data has one performance rating and no second view), peer-review data (no repeated rater-person pairs), or collecting our own (weeks, and needs permission; still the next step, as a pilot).
+- **Trade-off accepted:** This is rater bias in sport, not in a workplace, so it proves the method finds a real bias in real ratings, not how managers and clients behave. The label is incomplete (some same-country pairs are fair; other biases are unlabelled), so precision is a lower bound. A judge sees a skater only about twice, so the check here uses 3 pieces of work per pair instead of the app's 10, and the numbers are small. The raw files add 5.8 MB to the repository.
+
+### D-71 · One piece of work is one independent judgement
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/research/dataset.py` (`pieces_frame`), `ml/research/evaluate.py` (part 4)
+- **Decision:** In the real data, one performance (not one element) counts as one piece of work: the judge's average grade over its elements against the other judges' average over the same elements.
+- **Why:** A judge's grades for the elements of one performance move together (intraclass correlation 0.19 over about 9 elements, design effect 2.5). Counting each element as separate evidence made the z-score over-confident: 14.1% of other pairs were flagged instead of 0.3%. The z-score assumes every rated piece of work is a separate judgement.
+- **Instead of:** Element-level pieces (far more data per pair, but false confidence), or a cluster-robust standard error (correct, but harder to explain and not needed when the unit is chosen well).
+- **Trade-off accepted:** Fewer pieces of work per pair, so fewer pairs can be judged. **For the product:** each task is rated once at delivery, which fits the assumption, but many small tasks from one sprint rated in one sitting could move together the same way. Logged as a known gap.
 ---
 
 ## Known gaps (left on purpose for now)
@@ -570,6 +586,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 | Changes to immutable fields are silently ignored | A mistake gives no warning | Open |
 | Rate-limit counters are per server (D-43) | Limits weaker with several servers | Open: shared store when scaling |
 | Sign-up email not verified (D-44) | Fake companies | Open |
+| Tasks rated in one sitting may not be independent (D-71) | Many small tasks from one sprint count as many separate judgements, so a card could appear too early | Open: count per deliverable, or group tasks by sprint in the z-score |
 | Client contact could be a friend's email (D-46) | A manager rates through someone he knows | Open: domain checks, HR review of contacts |
 | Forwarded rating links (D-42) | Someone other than the client rates | Open |
 | No data-deletion process (D-59) | Privacy requests | Open |

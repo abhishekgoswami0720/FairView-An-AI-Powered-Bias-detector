@@ -132,21 +132,22 @@ Every choice, what it replaced and what we gave up for it is in [Decision.md](De
 
 ## Does the detector work?
 
-We tested it on made-up companies with planted biases ([ml/reports/evaluation.md](ml/reports/evaluation.md)). At the threshold the app uses (|z| ≥ 2.5):
+**Tested on real ratings, not made-up ones.** Companies don't publish appraisals, so we used the closest real match: **136,861 scores from figure skating judges** at 17 international competitions (ISU data via BuzzFeed News, CC BY 4.0). It has the same structure as FairView: one judge (the "manager") scores a skater, and the other judges score the same performance (the "client"). It also has a documented bias to find: judges scoring skaters from their own country.
 
-| Rated pieces of work per pair | Planted bias | Cards that point at a really biased pair | Biased pairs found | Unbiased pairs flagged by mistake |
-| ---: | ---: | ---: | ---: | ---: |
-| 10 | 1 star | 80% | 67% | 3% |
-| 15 | 1 star | 83% | 76% | 3% |
-| 20 | 1 star | 85% | 89% | 3% |
-| 15 | 0.5 star | 67% | 28% | 2% |
+FairView's own code ran on it **without being told anyone's country** ([ml/reports/evaluation.md](ml/reports/evaluation.md)):
 
-At 15 pieces of work and a 1-star bias, the simpler methods are slightly more precise but miss most biased pairs: a plain rule ("the gap is 1 star or more") finds 42%, and Isolation Forest alone (score ≥ 0.6) finds 34%. That's why the z-score decides when a card is raised, and Isolation Forest only sorts the cards.
+| Method | Pairs flagged | Same-country pairs flagged | Other pairs flagged | Same-country share of flags |
+| --- | ---: | ---: | ---: | ---: |
+| **FairView z-score (\|z\| ≥ 2.5)** | 10 | 7.1% | **0.3%** | **80%** (8 of 10) |
+| Plain rule: average gap ≥ half a grade | 43 | 16.1% | 3.3% | 42% |
+| Isolation Forest alone | 10 | 3.6% | 0.8% | 40% |
+
+Only 12.8% of pairs are same-country, yet 8 of FairView's 10 flags were. The plain rule flags judges who are simply harsh or generous with everyone; FairView compares each judge with himself.
+
+**Would a model trained on the answers do better?** No. On judges it had never seen, at the same 5% false-alarm rate, the z-score found 59% of same-country pairs; Logistic Regression and Random Forest, trained *with* the labels, found 49% and 37% ([ml/reports/model_comparison.md](ml/reports/model_comparison.md)).
 
 > [!IMPORTANT]
-> These numbers come from **synthetic data only**, where 15% of pairs were made biased. No real company has used FairView yet. If bias is rarer, more cards are false alarms (75% of cards point at a biased pair when only 5% of pairs are biased). Small biases (half a star) are mostly missed, and that's on purpose: a false alarm about a real person costs more than a missed one.
-
-**Would a trained model do better?** We trained Logistic Regression and Random Forest with perfect labels on 150 synthetic companies and tested them on 100 others. Random Forest reached F1 0.83 against the z-score's 0.82, with more false alarms (5% vs 3%), and it leaned mostly on the same signal the z-score uses. Real companies have no labels, so the app keeps the z-score. Dataset, EDA notebook and the full comparison: [ml/ML_REPORT.md](ml/ML_REPORT.md).
+> This is real rater bias, but in sport, not in a workplace. The label marks a known source of bias, so precision is a lower bound. A judge sees a skater only about 3 times, so these numbers are small; in the app a pair needs 10 rated pieces of work. No company has used FairView yet: a pilot is the next test. Dataset, EDA notebook and every method: [ml/ML_REPORT.md](ml/ML_REPORT.md).
 
 ## Why not just use 360 feedback?
 
@@ -218,7 +219,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 ```bash
 cd server && npm test                                               # 146 tests, real in-memory MongoDB
 cd ml && pip install -r requirements-dev.txt && python -m pytest    # 22 tests
-cd ml && python -m sim.evaluate                                     # re-runs the detector evaluation
+cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
 ```
 
 All of them run on every push ([CI](.github/workflows/ci.yml)).
@@ -246,7 +247,7 @@ flowchart LR
 | --- | --- |
 | [`client/`](client/) | Web app for HR, managers and engineers, and the client's rating page |
 | [`server/`](server/) | API: workflow rules, locked ratings, signed links, invites, audit log, Gap Cards |
-| [`ml/`](ml/) | Gap analysis service, synthetic dataset, EDA notebook, trained-model benchmark and evaluation reports ([ML report](ml/ML_REPORT.md)) |
+| [`ml/`](ml/) | Gap analysis service, real-data dataset (ISU judging scores), EDA notebook, trained-model benchmark and evaluation reports ([ML report](ml/ML_REPORT.md)) |
 | [`docs/`](docs/) | [Product brief](docs/PRODUCT_BRIEF.md), project synopsis, images |
 
 ## Where this could go
@@ -265,7 +266,7 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 - **A gap is not proof of bias.** The manager may know things the client doesn't, like missed deadlines. Cards are for HR to ask about, not to act on alone.
 - **Clients have to rate.** With too few client ratings there is nothing to compare.
 - **Who gets which work is not checked.**
-- **The detector is tested on made-up data only.**
+- **The detector is tested on real ratings from sport, not from a company.** Only a pilot can show how managers and clients behave.
 - **The project synopsis (October 2026) describes version 1**, where the client logs in and rates the whole project from 1 to 10. The code now asks for 1 to 5 stars per piece of work, through an email link ([Decision.md](Decision.md) D-34 onwards).
 - More in [Decision.md: Known gaps](Decision.md#known-gaps-left-on-purpose-for-now).
 
@@ -277,8 +278,8 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 | [Decision.md](Decision.md) | Every design decision, why it was made, and what was given up for it |
 | [flow.md](flow.md) | How the code runs, from the first command to the reply |
 | [ML report](ml/ML_REPORT.md) | Dataset, preprocessing, EDA, algorithms and why, training and testing, model comparison, integration |
-| [Evaluation](ml/reports/evaluation.md) | How well the detector does on made-up companies |
-| [Model comparison](ml/reports/model_comparison.md) | z-score vs Isolation Forest vs trained Logistic Regression and Random Forest, on unseen companies |
+| [Evaluation](ml/reports/evaluation.md) | How well the detector finds a known bias in 136,861 real judging scores |
+| [Model comparison](ml/reports/model_comparison.md) | z-score vs Isolation Forest vs trained Logistic Regression and Random Forest, on unseen judges |
 | [Synopsis (PDF)](docs/FairView_Project_Synopsis.pdf) | The submitted synopsis (version 1 design) |
 
 <br>

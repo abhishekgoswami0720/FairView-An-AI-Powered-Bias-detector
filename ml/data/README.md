@@ -1,56 +1,58 @@
-# FairView dataset
+# FairView dataset: real judging scores
 
-Two CSV files, made by `python -m sim.dataset` (run from `ml/`). The same seed (7) always gives the same files.
+## Source
 
-| File | Rows | One row is |
-| --- | ---: | --- |
-| `ratings.csv` | 32,400 | one piece of work rated by both the manager and the client |
-| `pairs.csv` | 2,160 | one manager-employee pair, with the features the models use |
-
-## Source: synthetic, and why
-
-No public dataset has what FairView needs: **a manager's rating and a client's rating of the same piece of work, plus the truth about which manager was unfair.** Real appraisal data is private, and even inside a company nobody knows for certain which ratings were unfair, so there would be no labels to measure accuracy against.
-
-So the data comes from a simulator (`sim/simulate.py`) where the truth is known by construction. It is the standard way to test a detector when ground truth can't be collected. What it can show is whether the method works and how to set it. It cannot show how real managers and clients behave; only a pilot with a real company can.
-
-## How one synthetic company is made
-
-60 companies, each with 6 managers, 6 employees per manager and 2 clients per manager. Every employee has 15 pieces of work rated by both sides.
-
-| Element | How it is drawn |
+| | |
 | --- | --- |
-| Employee's true quality | normal, mean 3.6 stars, spread 0.5 |
-| Manager strictness (same for all his people) | normal, mean 0, spread 0.3 stars |
-| Client strictness | normal, mean 0, spread 0.25 stars |
-| Biased pairs | 15% of pairs; the manager adds or removes 1 star for that one person (half up, half down) |
-| Random noise on each rating | normal, spread 0.55 stars, for managers and clients alike |
-| Final rating | true quality + strictness (+ bias) + noise, rounded to 1-5 stars |
+| **What** | Every judge's score for every element of every performance at 17 major international figure skating competitions: the Grand Prix events and Finals of 2016 and 2017, and the 2017 European, Four Continents and World Championships (October 2016 to December 2017) |
+| **Who made it** | The scores are published by the International Skating Union (ISU) as PDF "protocols". BuzzFeed News extracted them into CSV files and matched each judge to their country. |
+| **Where** | [BuzzFeedNews/figure-skating-scores](https://github.com/BuzzFeedNews/figure-skating-scores) (commit `6aacc68`): `judge-scores.csv`, `judged-aspects.csv`, `performances.csv`. [BuzzFeedNews/2018-02-figure-skating-analysis](https://github.com/BuzzFeedNews/2018-02-figure-skating-analysis) (commit `75f11db`): `judges.csv`, `judge-country.csv`. |
+| **Licence** | Data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), credit BuzzFeed News. Copied unchanged into `raw/`. |
 
-## `ratings.csv` columns
+## Why this data
+
+FairView needs **two independent ratings of the same piece of work, from people in different roles, plus a known source of bias** to check its results. Companies don't publish appraisals, and no public dataset pairs a manager's rating with a client's rating of the same work.
+
+Skating judging has the same structure, with real people and real scores:
+
+| FairView | In this data |
+| --- | --- |
+| Manager, the one rater being checked | One judge |
+| Employee | One skater (or pair, or dance couple) |
+| Client, an independent view of the same work | The average of the **other** judges on the same elements |
+| One piece of work | One performance (a short or free program) |
+| A known source of bias, used only to check results | The judge and the skater are from the same country. Home-country bias in skating judging is documented in research (e.g. Zitzewitz) and was reported by BuzzFeed News in 2018. |
+
+**Limits.** This is real rater bias, but in sport, not in a workplace. The label marks a *known source* of bias; not every same-country pair is biased, and other biases (rivalries, alliances) are not labelled. How managers and clients behave can only be measured with a company.
+
+## Files
+
+Built by `python -m research.dataset` (run from `ml/`, about 5 seconds).
+
+| File | Rows | One row is | In git? |
+| --- | ---: | --- | --- |
+| `raw/*.csv` | | the source files, unchanged | yes (5.8 MB) |
+| `pieces.csv` | 15,526 | one judge's view of one performance: **the main dataset** | yes |
+| `pairs.csv` | 7,595 | one judge-skater pair, with FairView's outputs and the model features | yes |
+| `scores.csv` | 136,861 | one judge's grade for one element | no (20 MB, rebuilt from `raw/`) |
+
+Only **technical elements** are used: each gets a grade of execution from -3 to +3 from every judge, which is the closest match to a 1-5 star rating of one piece of work. Program component scores (a different 0-10 scale) are left out.
+
+### `pieces.csv`
 
 | Column | Meaning |
 | --- | --- |
-| `company`, `manager`, `employee` | ids (made unique across companies) |
-| `piece` | the piece of work's number for that employee (1-15) |
-| `manager_stars`, `client_stars` | the two ratings, 1-5 |
-| `gap` | `manager_stars - client_stars` |
-| `bias` | the truth: `-1` the manager rates this person down on purpose, `+1` up, `0` fair |
+| `competition`, `program`, `performance_id` | which performance |
+| `judge_name`, `judge_country` | the judge (the "manager") |
+| `skater`, `skater_nation` | the skater (the "employee") |
+| `elements` | how many elements were graded in the performance |
+| `judge_score` | the judge's average grade over those elements |
+| `panel_avg` | the other judges' average over the same elements (the "client"; the judge himself is left out) |
+| `gap` | `judge_score - panel_avg` |
+| `same_nation` | 1 if judge and skater are from the same country (the label) |
 
-## `pairs.csv` columns
+### `pairs.csv`
 
-| Column | Meaning |
-| --- | --- |
-| `n` | rated pieces of work for the pair |
-| `mean_gap` | the pair's average gap |
-| `relative_gap` | `mean_gap` minus the same manager's average gap with his other employees |
-| `gap_std` | spread of the pair's gaps |
-| `big_gap_share` | share of pieces of work with a gap of 2 stars or more |
-| `manager_avg`, `client_avg` | average stars from each side |
-| `abs_mean_gap`, `abs_relative_gap` | engineered: absolute values, because bias goes both ways |
-| `eligible` | the pair has enough data for a z-score (10 pieces, and 10 for the manager's others) |
-| `z` | FairView's z-score |
-| `flagged` | `|z| >= 2.5`: FairView would raise a Gap Card |
-| `pattern_score` | Isolation Forest score (0.5 is ordinary, higher is unusual) |
-| `biased` | the label: 1 if the manager is biased for or against this person |
+FairView's own analysis (`app/analysis.py`) run on `pieces.csv`, one row per judge-skater pair: `n` (performances), `mean_gap`, `relative_gap` (the pair's gap minus the judge's gap with his other skaters), `gap_std`, `big_gap_share`, `manager_avg`, `client_avg`, engineered `abs_mean_gap` and `abs_relative_gap`, then FairView's `eligible`, `z`, `flagged`, `direction`, `pattern_score`, and the label `same_nation`. A pair is `eligible` with 3 or more performances (the app needs 10 pieces of work; a judge sees the same skater only about twice here).
 
-Exploration of this data: [`../notebooks/eda.ipynb`](../notebooks/eda.ipynb).
+Exploration: [`../notebooks/eda.ipynb`](../notebooks/eda.ipynb).

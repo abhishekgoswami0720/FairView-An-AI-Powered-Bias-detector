@@ -14,14 +14,14 @@ Step 1, z-score (decides when a Gap Card is raised)
     generous with everyone (that is calibration's job, not ours). What is left is a
     manager who treats ONE person differently from how clients see that person's work.
 
-    Two refinements, both chosen from the synthetic evaluation (reports/evaluation.md):
+    Two refinements:
       - Round by round (up to 3 rounds), the most extreme flagged employee of each
         manager is left out of his colleagues' comparison group and the z-scores are
         worked out again. Otherwise one person the manager favours makes everyone else
         in the team look under-rated.
-      - The default threshold is |z| >= 2.5, not the 2 planned in the synopsis. At 2, about
-        3 in 10 cards were false alarms; at 2.5, about 2 in 10, at the cost of missing more
-        of the weaker biases (see reports/evaluation.md).
+      - The default threshold is |z| >= 2.5, not the 2 planned in the synopsis. On real
+        judging data (reports/evaluation.md), 2.0 flagged 1.8% of the pairs without the
+        known bias and 2.5 flagged 0.3%, at the cost of finding fewer biased pairs.
 
 Step 2, Isolation Forest (only ranks cards, never raises one)
     Looks at several numbers per pair at once and scores how unusual the pair's pattern
