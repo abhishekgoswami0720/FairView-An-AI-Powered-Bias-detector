@@ -146,6 +146,8 @@ At 15 pieces of work and a 1-star bias, the simpler methods are slightly more pr
 > [!IMPORTANT]
 > These numbers come from **synthetic data only**, where 15% of pairs were made biased. No real company has used FairView yet. If bias is rarer, more cards are false alarms (75% of cards point at a biased pair when only 5% of pairs are biased). Small biases (half a star) are mostly missed, and that's on purpose: a false alarm about a real person costs more than a missed one.
 
+**Would a trained model do better?** We trained Logistic Regression and Random Forest with perfect labels on 150 synthetic companies and tested them on 100 others. Random Forest reached F1 0.83 against the z-score's 0.82, with more false alarms (5% vs 3%), and it leaned mostly on the same signal the z-score uses. Real companies have no labels, so the app keeps the z-score. Dataset, EDA notebook and the full comparison: [ml/ML_REPORT.md](ml/ML_REPORT.md).
+
 ## Why not just use 360 feedback?
 
 Asking clients is not new. Comparing the client's rating with the manager's, on the same piece of work, is the part we didn't find elsewhere.
@@ -215,7 +217,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 
 ```bash
 cd server && npm test                                               # 146 tests, real in-memory MongoDB
-cd ml && pip install -r requirements-dev.txt && python -m pytest    # 19 tests
+cd ml && pip install -r requirements-dev.txt && python -m pytest    # 22 tests
 cd ml && python -m sim.evaluate                                     # re-runs the detector evaluation
 ```
 
@@ -244,7 +246,7 @@ flowchart LR
 | --- | --- |
 | [`client/`](client/) | Web app for HR, managers and engineers, and the client's rating page |
 | [`server/`](server/) | API: workflow rules, locked ratings, signed links, invites, audit log, Gap Cards |
-| [`ml/`](ml/) | Gap analysis service, company simulator and evaluation report |
+| [`ml/`](ml/) | Gap analysis service, synthetic dataset, EDA notebook, trained-model benchmark and evaluation reports ([ML report](ml/ML_REPORT.md)) |
 | [`docs/`](docs/) | [Product brief](docs/PRODUCT_BRIEF.md), project synopsis, images |
 
 ## Where this could go
@@ -274,7 +276,9 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 | [Product brief](docs/PRODUCT_BRIEF.md) | The problem, the user, the market, what's built, the alternatives, a 30-second pitch and the assumption to test first |
 | [Decision.md](Decision.md) | Every design decision, why it was made, and what was given up for it |
 | [flow.md](flow.md) | How the code runs, from the first command to the reply |
+| [ML report](ml/ML_REPORT.md) | Dataset, preprocessing, EDA, algorithms and why, training and testing, model comparison, integration |
 | [Evaluation](ml/reports/evaluation.md) | How well the detector does on made-up companies |
+| [Model comparison](ml/reports/model_comparison.md) | z-score vs Isolation Forest vs trained Logistic Regression and Random Forest, on unseen companies |
 | [Synopsis (PDF)](docs/FairView_Project_Synopsis.pdf) | The submitted synopsis (version 1 design) |
 
 <br>

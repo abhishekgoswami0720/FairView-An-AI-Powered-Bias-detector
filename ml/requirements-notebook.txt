@@ -1,0 +1,4 @@
+# For the EDA notebook (notebooks/eda.ipynb). Not needed to run the service.
+-r requirements-dev.txt
+matplotlib>=3.8
+jupyter>=1.0

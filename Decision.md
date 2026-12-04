@@ -82,6 +82,9 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-64 | The client's page is built for 10 seconds on a phone | Done |
 | D-65 | `npm run demo`: a temporary database, no Atlas needed | Done |
 | D-66 | Every test runs on GitHub Actions on every push | Done |
+| D-67 | The synthetic dataset is saved as two documented CSV files | Done |
+| D-68 | An EDA notebook, committed with its outputs | Done |
+| D-69 | Supervised models are trained as a benchmark, not shipped | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Deferred |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -528,6 +531,27 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** Until now the tests only ran when someone remembered to run them on a laptop. A product that other people will contribute to needs every change checked the same way, and a live badge is an honest signal to anyone who opens the repository: it turns red when something breaks, unlike a "146 tests" line written by hand.
 - **Instead of:** A static "tests passing" badge (it can't go red), or running the tests on a schedule (a broken push would sit unnoticed until the next run).
 - **Trade-off accepted:** Each run takes a few minutes of GitHub's free CI time, and the first run downloads MongoDB. The evaluation (`python -m sim.evaluate`, about 5 minutes) is not run; the quick version inside `test_simulation.py` is.
+
+### D-67 · The synthetic dataset is saved as two documented CSV files
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/sim/dataset.py`, `ml/data/ratings.csv`, `ml/data/pairs.csv`, `ml/data/README.md`
+- **Decision:** `python -m sim.dataset` writes the simulator's output to `ml/data/`: one row per rated piece of work (32,400) and one row per manager-employee pair with every feature, FairView's own outputs and the true label (2,160). Fixed seed 7. `data/README.md` states the source, how each value is drawn and every column.
+- **Why:** Until now the data existed only inside a script's memory while it ran. Anyone reviewing the ML (an examiner, a contributor) needs a dataset they can open, explore and reuse, with its source stated plainly: synthetic, because no public data pairs a manager's and a client's rating of the same work, and no real data says which ratings were unfair.
+- **Instead of:** A public HR dataset (none has paired manager/client ratings of the same work, or ground truth about bias), or generating data inside each script only (nothing to inspect).
+- **Trade-off accepted:** About 1.3 MB of CSV in the repository. The files are reproducible from the seed, so they can always be rebuilt.
+
+### D-68 · An EDA notebook, committed with its outputs
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/notebooks/eda.ipynb`, `ml/requirements-notebook.txt`
+- **Decision:** A Jupyter notebook explores `data/*.csv`: data quality, how each side uses the 1-5 scale, the gap for fair and biased pairs, managers' strictness, raw vs relative gap, the z-score with the 2.5 lines, and which features correlate with bias. It is committed after running, so the charts show on GitHub without installing anything. Its own dependencies (matplotlib, Jupyter) are in `requirements-notebook.txt`, not in the service's requirements.
+- **Why:** The EDA is the evidence behind the method's choices: one gap is noise (so a 10-piece minimum), managers differ in strictness (so compare with the same manager's others), and bias goes both ways (so absolute values). Writing it down makes those choices checkable.
+- **Instead of:** EDA in a plain script (no charts in place), or charts saved as separate images (they drift from the code that made them).
+- **Trade-off accepted:** About 240 KB of notebook with embedded images. It must be re-run if the dataset changes.
+
+### D-69 · Supervised models are trained as a benchmark, not shipped
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `ml/sim/train_models.py`, `ml/reports/model_comparison.md`, `ml/sim/dataset.py`, `ml/tests/test_dataset_models.py`
+- **Decision:** `python -m sim.train_models` trains Logistic Regression and Random Forest on 150 labelled synthetic companies and tests them, with the z-score, the naive rule and Isolation Forest, on 100 different companies. The split and the 5-fold cross-validation are by company (`GroupKFold`), so no company's manager or clients appear on both sides. It also tests models trained on 1-star bias against 0.5- and 1.5-star bias. Two engineered features, `abs_mean_gap` and `abs_relative_gap`, were added after Logistic Regression first reached only F1 0.57: bias goes up or down, and a linear model can't learn "far from zero either way" from signed gaps.
+- **Why:** The obvious question about any detector is "would a trained classifier do better?" With perfect labels, Random Forest reaches F1 0.83 against the z-score's 0.82, with more false alarms (5% vs 3%), and its most important feature is the absolute relative gap, the quantity the z-score measures. Real companies have no labels, and a trained model would learn the simulator's assumptions rather than real behaviour. So the app keeps the z-score and the trained models stay as evidence.
+- **Instead of:** Shipping the Random Forest (needs labels no company has; harder to explain to HR; no better here), or not comparing at all (the choice would rest on argument only).
+- **Trade-off accepted:** The benchmark is only as realistic as the simulator. About 1.5 minutes to run; the tests use a much smaller version.
 
 ---
 

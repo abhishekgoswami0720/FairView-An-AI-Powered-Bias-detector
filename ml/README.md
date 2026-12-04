@@ -1,5 +1,7 @@
 # FairView ML service
 
+The full ML write-up (dataset, preprocessing, EDA, algorithms, training and testing, comparison, integration) is in [ML_REPORT.md](ML_REPORT.md).
+
 Compares managers' ratings with clients' ratings of the same work and finds manager-employee pairs that are unusual. Only the FairView API calls it; never expose it to the internet.
 
 ## Run
@@ -51,8 +53,17 @@ Details and the reasons for each choice: `app/analysis.py` and [../Decision.md](
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest             # 19 tests
+python -m pytest             # 22 tests
 python -m sim.evaluate       # a few minutes; writes reports/evaluation.md and .csv
 ```
 
 `sim/simulate.py` makes up companies where we know which pairs are biased. `sim/evaluate.py` measures precision, recall and false alarms for the z-score, a naive "gap of 1 star" rule and Isolation Forest alone. Results: [reports/evaluation.md](reports/evaluation.md). This shows the method works on made-up data; only a pilot can show how it does on real companies.
+
+## Dataset, EDA and trained-model benchmark
+
+```bash
+pip install -r requirements-notebook.txt
+python -m sim.dataset          # data/ratings.csv and data/pairs.csv (see data/README.md)
+python -m sim.train_models     # reports/model_comparison.md: trained models vs the z-score on unseen companies
+jupyter notebook notebooks/eda.ipynb
+```
