@@ -97,6 +97,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-79 | The login limit counts failed attempts only | Done |
 | D-80 | Hosted on Vercel: web app and API in one project, ML service in another | Done |
 | D-81 | New logo: the square and the circle overlap | Done |
+| D-82 | A public front page at `/` that says what FairView is | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -651,6 +652,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Instead of:** A full visual redesign with a new palette (samples were made and set aside; the current interface stays) or a text-only logo (no icon for the browser tab).
 - **Updated with it:** the README banners (`docs/assets/banner-*.png`), the showcase image and the app screenshots (retaken from the running demo, not edited), the report cover and its screenshots (`docs/FairView_Project_Report.docx` and `.pdf`), and the title slide (`docs/FairView_Presentation.pptx`). The client's rating page and its GIF never showed the logo, so they are unchanged.
 - **Trade-off accepted:** The screenshots are from a fresh demo run, so the dates in them (such as "Last analysis") are the day they were retaken.
+
+### D-82 · A public front page at `/` that says what FairView is
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `client/src/pages/Landing.jsx`, `client/src/App.jsx` (`Home`)
+- **Decision:** Someone who is not logged in and opens the site's address now sees a short front page instead of being sent straight to the login form. It uses the app's own colours, font and marks, and has five parts: the promise and two buttons (set up a company, log in) next to the demo's real Gap Card example (manager 2.9, clients 4.4 on the same 15 pieces of work); how it works in three steps, marked with the manager's square, the client's ring and the logo; three reasons both sides can trust it; the result on real judging data; and a closing call to start with one team. Logged-in users still go straight to their own page.
+- **Why:** A judge, a recruiter or an HR head who opens the link first saw only "Log in", with no idea what the product does. Every claim on the page is something the product does today, and every number comes from the evaluation (D-52, ML_REPORT); there are no made-up customers or quotes.
+- **Instead of:** A separate marketing site (a second thing to deploy and keep in step) or a longer page with feature grids and pricing (nothing to price yet).
+- **Trade-off accepted:** The front page is part of the app bundle, so it loads the same JavaScript as the app.
 
 ## Known gaps (left on purpose for now)
 

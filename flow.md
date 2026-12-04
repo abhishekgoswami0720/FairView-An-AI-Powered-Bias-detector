@@ -426,6 +426,7 @@ lib/useApi.js  useApi(path): { data, error, loading, reload } for each page
 
 | Address | Who | Page file | API calls |
 | --- | --- | --- | --- |
+| `/` | anyone not logged in (logged in: sent to their own page) | `pages/Landing.jsx` (D-82) | none |
 | `/login`, `/signup` | anyone | `pages/Auth.jsx` | `POST /auth/login`, `POST /orgs` |
 | `/invite/:token` | invited person | `pages/Auth.jsx` | `GET`, `POST /public/invite/:token` |
 | `/rate/:token` | the client | `pages/Rate.jsx` | `GET`, `POST /public/rate/:token` |

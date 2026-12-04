@@ -6,6 +6,7 @@ import { Loading } from './components/ui';
 import { AcceptInvite, Login, Signup } from './pages/Auth';
 import Rate from './pages/Rate';
 import DevOutbox from './pages/DevOutbox';
+import Landing from './pages/Landing';
 import MyWork from './pages/employee/MyWork';
 import MyRecord from './pages/employee/MyRecord';
 import Review from './pages/manager/Review';
@@ -31,7 +32,8 @@ function Private({ roles, children }) {
 function Home() {
   const { user, ready } = useAuth();
   if (!ready) return <Loading />;
-  return <Navigate to={user ? homeFor(user.role) : '/login'} replace />;
+  // Logged in: straight to your own page. Otherwise: the front page that explains FairView.
+  return user ? <Navigate to={homeFor(user.role)} replace /> : <Landing />;
 }
 
 function NotFound() {
