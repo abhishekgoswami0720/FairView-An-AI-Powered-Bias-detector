@@ -645,11 +645,12 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** Large functions are a beta feature. Serverless instances do not share memory, so the API's rate limits are per instance and weaker than on one server. The daily reminder script (`npm run reminders`) is not scheduled online yet. The first request after a quiet spell is slower (cold starts). Secrets (`DATABASE_URL`, `SMTP_URL`, `ML_API_KEY`, `JWT_SECRET`) are set in Vercel's settings and never committed.
 
 ### D-81 · New logo: the square and the circle overlap
-- **Status:** Done · **Date:** 2026-12-04 · **Files:** `client/src/components/Layout.jsx` (`Logo`), `client/public/favicon.svg`
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `client/src/components/Layout.jsx` (`Logo`), `client/public/favicon.svg`, `docs/assets/*.png`, `docs/FairView_Project_Report.*`, `docs/FairView_Presentation.pptx`
 - **Decision:** The mark is now the manager's square and the client's circle drawn as outlines that overlap, with the overlapping half of the circle filled in. The square keeps the manager's indigo and the circle the client's teal, the same colours as the `Pair` marks, so the logo and the rating display tell the same story. The favicon is the same mark on the dark tile, with thicker lines so it holds at 16 px. The wordmark and the rest of the interface are unchanged.
 - **Why:** The old mark (a square and a ring joined by a line) read as a slider, not as a brand. Overlapping shapes say what FairView does, two views of the same work and the place where they meet, and stay recognisable at favicon size.
 - **Instead of:** A full visual redesign with a new palette (samples were made and set aside; the current interface stays) or a text-only logo (no icon for the browser tab).
-- **Trade-off accepted:** The report, the slides and the README banners still show the old mark until they are regenerated.
+- **Updated with it:** the README banners (`docs/assets/banner-*.png`), the showcase image and the app screenshots (retaken from the running demo, not edited), the report cover and its screenshots (`docs/FairView_Project_Report.docx` and `.pdf`), and the title slide (`docs/FairView_Presentation.pptx`). The client's rating page and its GIF never showed the logo, so they are unchanged.
+- **Trade-off accepted:** The screenshots are from a fresh demo run, so the dates in them (such as "Last analysis") are the day they were retaken.
 
 ## Known gaps (left on purpose for now)
 
