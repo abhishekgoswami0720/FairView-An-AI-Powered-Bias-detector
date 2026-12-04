@@ -110,6 +110,24 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 
 **Can the user act on the result?** Partly. HR can open a card, check every rating and comment behind it, and record what they found. The actual action happens outside FairView: talking to the manager, or changing a rating in the calibration meeting. The engineer can show her record, but cannot raise a dispute inside FairView.
 
+**Tested on real data.** No company publishes appraisals, and no public dataset has a manager's and a client's rating of the same work. So the detector was tested on the closest real match: 136,861 scores from figure skating judges at 17 international competitions (October 2016 to December 2017). One judge plays the manager, the other judges' average for the same performance plays the client, and one performance is one piece of work. Judges favouring skaters from their own country is a documented bias, so it was used to check the results. FairView itself was never told anyone's country.
+
+| What was measured | Result |
+| --- | --- |
+| Pairs FairView flagged (of 878 with enough data) | 10, of which 8 were a judge scoring his own country's skater (only 13% of pairs are) |
+| Other pairs flagged | 0.3% |
+| Ranking same-country pairs above the rest (AUC) | 0.89 |
+| Same-country pairs found on unseen judges, at a 5% false-alarm rate | z-score 59%; Logistic Regression 49% and Random Forest 37%, both trained with the answers |
+| Counting each element of a routine as a separate piece of work | 14.1% of other pairs flagged: a judge's scores within one routine move together, so one routine counts as one piece of work |
+
+**Datasets:**
+
+- [BuzzFeedNews/figure-skating-scores](https://github.com/BuzzFeedNews/figure-skating-scores): every judge's score, element and performance, extracted from the ISU's official result PDFs ([isuresults.com](http://www.isuresults.com/)). Licence CC BY 4.0.
+- [BuzzFeedNews/2018-02-figure-skating-analysis](https://github.com/BuzzFeedNews/2018-02-figure-skating-analysis): each judge's name and country. Licence CC BY 4.0.
+- [The copy in FairView's repository](https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector/tree/main/ml/data), with the raw files, the built dataset and [what every column means](https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector/blob/main/ml/data/README.md). Full write-up: [ML report](https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector/blob/main/ml/ML_REPORT.md).
+
+**What this does and doesn't prove:** the method finds a real rater bias in real ratings without being told where to look. It is sport, not a workplace, and the numbers are small (10 flagged pairs). The same-country label also misses other biases, so the precision figure is a minimum. The real data also exposed a risk for the product: many small tasks rated in one sitting could move together the same way, so tasks should be counted per real deliverable.
+
 ## 5. Alternatives, and what makes FairView different
 
 | Alternative | Why people choose it today | What it does well | Where our user still struggles |
