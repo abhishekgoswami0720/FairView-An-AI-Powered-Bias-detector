@@ -39,7 +39,8 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `server/`: `npm run reminders` | `src/scripts/reminders.js` | Sends one reminder per unused rating link, then exits (section 13) |
 | `server/`: `npm test` | Jest → `tests/setup/globalSetup.js` | Starts a throw-away PostgreSQL, runs the tests (section 14) |
 | `ml/`: `uvicorn app.main:app --port 8000` | `app/main.py` | Starts the ML service on port 8000; builds or loads the tone model in the background |
-| Vercel (online, D-80) | `api/index.js`, `ml/api/index.py` | Every request to `/api/*` runs the Express app in a serverless function (connects and migrates once per instance); every request to the ML project runs the FastAPI app; everything else is the built React app |
+| Vercel (online, D-80) | `api/index.js` | Every request to `/api/*` runs the Express app in a serverless function (connects and migrates once per instance); everything else is the built React app |
+| Render (online, D-80) | `render.yaml` | Builds the ML service and its tone model, then runs `uvicorn app.main:app` |
 | `e2e/`: `npx playwright test` | `playwright.config.js` | Starts the ML service, `npm run demo` and the web app's dev server, then runs the browser tests (section 14) |
 | `ml/`: `python -m pytest` | `tests/*.py` | ML tests |
 | `ml/`: `python -m research.dataset` | `research/dataset.py` | Reads the real ISU files in `data/raw/`, joins them (`ratings_frame()`), averages each judge's grades per performance (`pieces_frame()`), runs `analyse()` from `app/analysis.py` on every judge-skater pair (`pairs_frame()`), writes `data/pieces.csv`, `data/pairs.csv`, `data/scores.csv` |
