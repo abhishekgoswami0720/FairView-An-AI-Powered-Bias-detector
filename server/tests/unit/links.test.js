@@ -1,6 +1,6 @@
 const links = require('../../src/services/links');
 
-const id = '64d000000000000000000001';
+const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 describe('Signed links', () => {
   test('a link made by the server is accepted for its own purpose', () => {
@@ -15,7 +15,7 @@ describe('Signed links', () => {
 
   test('changing the id inside a link breaks it', () => {
     const token = links.sign('rate', id);
-    const forged = token.replace(id, '64d000000000000000000002');
+    const forged = token.replace(id, '0f8fad5b-d9cb-469f-a165-70867728950f');
     expect(links.matches('rate', forged)).toBe(false);
   });
 
@@ -37,6 +37,6 @@ describe('Signed links', () => {
   });
 
   test('URLs point at the app', () => {
-    expect(links.ratingUrl(id)).toMatch(/^http:\/\/app\.test\/rate\/64d0{20}1\./);
+    expect(links.ratingUrl(id)).toMatch(/^http:\/\/app\.test\/rate\/0f8fad5b-d9cb-469f-a165-70867728950e\./);
   });
 });

@@ -1,3 +1,3 @@
 module.exports = async () => {
-  await globalThis.__MONGO_REPLSET__?.stop();
+  await globalThis.__FAIRVIEW_PG__?.stop();
 };

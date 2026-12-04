@@ -2,14 +2,8 @@
 // Each one runs in a transaction: every step is saved, or none is.
 //
 //   manager rates (blind)  ->  deliver (creates a rating link)  ->  client rates through the link
-const mongoose = require('mongoose');
-const Task = require('../models/Task');
-const Project = require('../models/Project');
-const User = require('../models/User');
-const Organization = require('../models/Organization');
-const ManagerRating = require('../models/ManagerRating');
-const ClientRating = require('../models/ClientRating');
-const RatingLink = require('../models/RatingLink');
+const db = require('../db');
+const rows = require('../db/rows');
 const audit = require('../utils/audit');
 const { auditBy } = require('../utils/audit');
 const httpError = require('../utils/httpError');
@@ -20,98 +14,96 @@ const emails = require('./emails');
 const analysis = require('./analysis');
 
 const DAY = 24 * 60 * 60 * 1000;
-const transaction = (fn) => mongoose.connection.transaction(fn);
 
-async function loadOwnTask(req, taskId, session) {
-  const task = await Task.findOne({ _id: taskId, org: req.user.org }).session(session || null);
+// Loads the task and locks its row until the transaction ends ("for update"), so two
+// requests for the same task (two clicks on Deliver, say) run one after the other.
+async function loadTaskForUpdate(t, req, taskId) {
+  const task = await t.one('select * from tasks where id = $1 and org_id = $2 for update', [taskId, req.user.org]);
   if (!task) throw httpError(404, 'Task not found.');
-  if (!sameId(task.manager, req.user.id)) throw httpError(403, 'This is not your task.');
   return task;
+}
+
+async function loadOwnTask(t, req, taskId) {
+  const task = await loadTaskForUpdate(t, req, taskId);
+  if (!sameId(task.manager_id, req.user.id)) throw httpError(403, 'This is not your task.');
+  return task;
+}
+
+const exists = async (t, sql, params) => Boolean(await t.one(`select exists (${sql}) as yes`, params).then((r) => r.yes));
+
+async function createLink(t, req, task, expiresAt) {
+  const project = await t.one('select id, client_name, client_email from projects where id = $1', [task.project_id]);
+  const link = await t.one(
+    `insert into rating_links (org_id, task_id, project_id, client_name, client_email, expires_at, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+    [task.org_id, task.id, project.id, project.client_name, project.client_email, expiresAt, req.user.id]
+  );
+  return { link, project };
 }
 
 // 1. The manager rates submitted work. He has not seen the client's rating, because the
 //    client can only rate after delivery, and delivery needs this rating first.
 async function rateAsManager(req, taskId, { score, comment }) {
-  let rating;
-  await transaction(async (session) => {
-    const task = await loadOwnTask(req, taskId, session);
+  return db.tx(async (t) => {
+    const task = await loadOwnTask(t, req, taskId);
     if (task.status !== 'submitted') {
       throw httpError(409, task.status === 'delivered' ? 'This work is already delivered.' : 'You can rate work only after it is submitted.');
     }
-    if (await ManagerRating.exists({ task: task._id }).session(session)) {
+    if (await exists(t, 'select 1 from manager_ratings where task_id = $1', [task.id])) {
       throw httpError(409, 'You have already rated this work. Ratings cannot be changed.');
     }
-    [rating] = await ManagerRating.create(
-      [{ org: task.org, task: task._id, project: task.project, manager: task.manager, employee: task.employee, score, comment }],
-      { session }
+    const rating = await t.one(
+      `insert into manager_ratings (org_id, task_id, project_id, manager_id, employee_id, score, comment)
+       values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+      [task.org_id, task.id, task.project_id, task.manager_id, task.employee_id, score, comment || null]
     );
-    await auditBy(req, { action: 'rating.manager.create', entity: 'ManagerRating', entityId: rating._id }, session);
+    await auditBy(req, { action: 'rating.manager.create', entity: 'ManagerRating', entityId: rating.id }, t);
+    return rows.rating(rating);
   });
-  return rating;
 }
 
 // 2. Deliver: the work goes to the client and a one-time rating link is created.
 //    The email is sent only after everything is saved.
 async function deliverTask(req, taskId) {
-  let task;
-  let link;
-  await transaction(async (session) => {
-    task = await loadOwnTask(req, taskId, session);
-    if (task.status === 'delivered') throw httpError(409, 'This work is already delivered.');
-    if (task.status !== 'submitted') throw httpError(409, 'The work has not been submitted yet.');
-    if (!(await ManagerRating.exists({ task: task._id }).session(session))) {
+  const { task, link } = await db.tx(async (t) => {
+    const current = await loadOwnTask(t, req, taskId);
+    if (current.status === 'delivered') throw httpError(409, 'This work is already delivered.');
+    if (current.status !== 'submitted') throw httpError(409, 'The work has not been submitted yet.');
+    if (!(await exists(t, 'select 1 from manager_ratings where task_id = $1', [current.id]))) {
       throw httpError(409, 'Rate this work before delivering it. You rate first, then the client.');
     }
-    const project = await Project.findById(task.project).session(session);
     const expiresAt = new Date(Date.now() + ratingLinkDays * DAY);
-    [link] = await RatingLink.create(
-      [{
-        org: task.org, task: task._id, project: project._id,
-        clientName: project.client.name, clientEmail: project.client.email,
-        expiresAt, createdBy: req.user.id,
-      }],
-      { session }
+    const { link: newLink, project } = await createLink(t, req, current, expiresAt);
+    const updated = await t.one(
+      `update tasks set status = 'delivered', delivered_at = now(), rating_window_ends_at = $2
+       where id = $1 returning *`,
+      [current.id, expiresAt]
     );
-    task.status = 'delivered';
-    task.deliveredAt = new Date();
-    task.ratingWindowEndsAt = expiresAt;
-    await task.save({ session });
-    await auditBy(req, { action: 'task.deliver', entity: 'Task', entityId: task._id, detail: `Rating link sent to ${project.client.email}` }, session);
+    await auditBy(req, { action: 'task.deliver', entity: 'Task', entityId: current.id, detail: `Rating link sent to ${project.client_email}` }, t);
+    return { task: updated, link: newLink };
   });
-  const emailSent = await emails.sendRatingLink(link._id, 'request');
-  return { task, emailSent };
+  const emailSent = await emails.sendRatingLink(link.id, 'request');
+  return { task: rows.task(task), emailSent };
 }
 
 // Sends a fresh link when the first one was lost or expired. Older links stop working.
 // Allowed for the task's manager and HR, only while the client has not rated.
 async function resendRatingLink(req, taskId) {
-  let link;
-  await transaction(async (session) => {
-    const task = await Task.findOne({ _id: taskId, org: req.user.org }).session(session);
-    if (!task) throw httpError(404, 'Task not found.');
-    if (req.user.role !== 'hr' && !sameId(task.manager, req.user.id)) throw httpError(403, 'This is not your task.');
+  const link = await db.tx(async (t) => {
+    const task = await loadTaskForUpdate(t, req, taskId);
+    if (req.user.role !== 'hr' && !sameId(task.manager_id, req.user.id)) throw httpError(403, 'This is not your task.');
     if (task.status !== 'delivered') throw httpError(409, 'Only delivered work has a rating link.');
-    if (await ClientRating.exists({ task: task._id }).session(session)) throw httpError(409, 'The client has already rated this work.');
-    if ((await RatingLink.countDocuments({ task: task._id }).session(session)) >= maxLinksPerTask) {
-      throw httpError(409, `A rating link has already been sent ${maxLinksPerTask} times for this work.`);
-    }
-    const project = await Project.findById(task.project).session(session);
-    const now = new Date();
-    await RatingLink.updateMany({ task: task._id, usedAt: null, revokedAt: null }, { $set: { revokedAt: now } }, { session });
-    const expiresAt = new Date(now.getTime() + ratingLinkDays * DAY);
-    [link] = await RatingLink.create(
-      [{
-        org: task.org, task: task._id, project: project._id,
-        clientName: project.client.name, clientEmail: project.client.email,
-        expiresAt, createdBy: req.user.id,
-      }],
-      { session }
-    );
-    task.ratingWindowEndsAt = expiresAt;
-    await task.save({ session });
-    await auditBy(req, { action: 'ratinglink.resend', entity: 'Task', entityId: task._id, detail: `New link sent to ${project.client.email}` }, session);
+    if (await exists(t, 'select 1 from client_ratings where task_id = $1', [task.id])) throw httpError(409, 'The client has already rated this work.');
+    const { n } = await t.one('select count(*) as n from rating_links where task_id = $1', [task.id]);
+    if (n >= maxLinksPerTask) throw httpError(409, `A rating link has already been sent ${maxLinksPerTask} times for this work.`);
+    await t.query('update rating_links set revoked_at = now() where task_id = $1 and used_at is null and revoked_at is null', [task.id]);
+    const expiresAt = new Date(Date.now() + ratingLinkDays * DAY);
+    const { link: newLink, project } = await createLink(t, req, task, expiresAt);
+    await t.query('update tasks set rating_window_ends_at = $2 where id = $1', [task.id, expiresAt]);
+    await auditBy(req, { action: 'ratinglink.resend', entity: 'Task', entityId: task.id, detail: `New link sent to ${project.client_email}` }, t);
+    return newLink;
   });
-  const emailSent = await emails.sendRatingLink(link._id, 'request');
+  const emailSent = await emails.sendRatingLink(link.id, 'request');
   return { emailSent };
 }
 
@@ -119,28 +111,32 @@ async function resendRatingLink(req, taskId) {
 async function describeRatingLink(token) {
   const linkId = links.idFromToken(token);
   if (!linkId || !links.matches('rate', token)) throw httpError(404, 'This rating link is not valid.');
-  const link = await RatingLink.findById(linkId);
-  if (!link) throw httpError(404, 'This rating link is not valid.');
-  const [org, project, task] = await Promise.all([
-    Organization.findById(link.org).select('name'),
-    Project.findById(link.project).select('name'),
-    Task.findById(link.task).select('title description submission employee'),
-  ]);
-  const employee = await User.findById(task.employee).select('name');
+  const r = await db.one(
+    `select l.*, o.name as org_name, p.name as project_name, t.title, t.description, t.submission,
+            e.name as employee_name
+     from rating_links l
+     join organizations o on o.id = l.org_id
+     join projects p on p.id = l.project_id
+     join tasks t on t.id = l.task_id
+     join users e on e.id = t.employee_id
+     where l.id = $1`,
+    [linkId]
+  );
+  if (!r) throw httpError(404, 'This rating link is not valid.');
   let state = 'ready';
-  if (link.usedAt) state = 'used';
-  else if (link.revokedAt) state = 'replaced';
-  else if (link.expiresAt < new Date()) state = 'expired';
+  if (r.used_at) state = 'used';
+  else if (r.revoked_at) state = 'replaced';
+  else if (r.expires_at < new Date()) state = 'expired';
   return {
     state,
-    orgName: org.name,
-    projectName: project.name,
-    taskTitle: task.title,
-    taskDescription: task.description || null,
-    submission: task.submission || null,
-    employeeName: employee.name,
-    clientName: link.clientName,
-    expiresAt: link.expiresAt,
+    orgName: r.org_name,
+    projectName: r.project_name,
+    taskTitle: r.title,
+    taskDescription: r.description || null,
+    submission: r.submission || null,
+    employeeName: r.employee_name,
+    clientName: r.client_name,
+    expiresAt: r.expires_at,
   };
 }
 
@@ -148,35 +144,33 @@ async function describeRatingLink(token) {
 async function submitClientRating(token, { score, comment }) {
   const linkId = links.idFromToken(token);
   if (!linkId || !links.matches('rate', token)) throw httpError(404, 'This rating link is not valid.');
-  let rating;
-  await transaction(async (session) => {
-    const link = await RatingLink.findById(linkId).session(session);
+  const rating = await db.tx(async (t) => {
+    const link = await t.one('select * from rating_links where id = $1', [linkId]);
     if (!link) throw httpError(404, 'This rating link is not valid.');
-    if (link.usedAt) throw httpError(409, 'This work has already been rated. Thank you!');
-    if (link.revokedAt) throw httpError(410, 'This link was replaced by a newer one. Please use the latest email.');
-    if (link.expiresAt < new Date()) throw httpError(410, 'This link has expired. Ask the team to send a new one.');
-    const task = await Task.findById(link.task).session(session);
-    // Claim the link: only one request can ever change usedAt from empty to a date.
-    const claimed = await RatingLink.updateOne(
-      { _id: link._id, usedAt: null, revokedAt: null },
-      { $set: { usedAt: new Date() } },
-      { session }
+    if (link.used_at) throw httpError(409, 'This work has already been rated. Thank you!');
+    if (link.revoked_at) throw httpError(410, 'This link was replaced by a newer one. Please use the latest email.');
+    if (link.expires_at < new Date()) throw httpError(410, 'This link has expired. Ask the team to send a new one.');
+    // Claim the link: only one request can ever change used_at from empty to a time.
+    const claimed = await t.one(
+      'update rating_links set used_at = now() where id = $1 and used_at is null and revoked_at is null returning id',
+      [link.id]
     );
-    if (claimed.modifiedCount !== 1) throw httpError(409, 'This work has already been rated. Thank you!');
-    [rating] = await ClientRating.create(
-      [{
-        org: task.org, task: task._id, project: task.project, manager: task.manager, employee: task.employee,
-        score, comment, clientName: link.clientName, clientEmail: link.clientEmail, link: link._id,
-      }],
-      { session }
+    if (!claimed) throw httpError(409, 'This work has already been rated. Thank you!');
+    const task = await t.one('select * from tasks where id = $1', [link.task_id]);
+    const saved = await t.one(
+      `insert into client_ratings (org_id, task_id, project_id, manager_id, employee_id, score, comment, client_name, client_email, link_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+      [task.org_id, task.id, task.project_id, task.manager_id, task.employee_id, score, comment || null,
+        link.client_name, link.client_email, link.id]
     );
     await audit(
-      { org: task.org, actorLabel: `client ${link.clientEmail}`, action: 'rating.client.create', entity: 'ClientRating', entityId: rating._id },
-      session
+      { org: task.org_id, actorLabel: `client ${link.client_email}`, action: 'rating.client.create', entity: 'ClientRating', entityId: saved.id },
+      t
     );
+    return saved;
   });
-  analysis.schedule(rating.org);
-  return rating;
+  analysis.schedule(rating.org_id);
+  return rows.rating(rating);
 }
 
 module.exports = { rateAsManager, deliverTask, resendRatingLink, describeRatingLink, submitClientRating };

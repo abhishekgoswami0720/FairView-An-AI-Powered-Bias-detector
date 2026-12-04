@@ -1,9 +1,6 @@
 // Gap analysis: collects every piece of work that has BOTH ratings, sends the pairs to
 // the Python ML service, and turns its answer into Gap Cards for HR.
-const Organization = require('../models/Organization');
-const ManagerRating = require('../models/ManagerRating');
-const ClientRating = require('../models/ClientRating');
-const GapCard = require('../models/GapCard');
+const db = require('../db');
 const audit = require('../utils/audit');
 const { mlUrl, mlApiKey, autoAnalysis, analysis: settings } = require('../config/env');
 
@@ -13,21 +10,21 @@ const DEBOUNCE_MS = 3000;
 // One row per piece of work rated by both the manager and the client.
 // Work the client never rated is left out: a missing rating never counts against anyone.
 async function collectPairs(orgId) {
-  const clientRatings = await ClientRating.find({ org: orgId }).select('task manager employee score createdAt').lean();
-  const managerRatings = await ManagerRating.find({ org: orgId, task: { $in: clientRatings.map((r) => r.task) } })
-    .select('task score')
-    .lean();
-  const managerScore = new Map(managerRatings.map((r) => [String(r.task), r.score]));
-  return clientRatings
-    .filter((r) => managerScore.has(String(r.task)))
-    .map((r) => ({
-      taskId: String(r.task),
-      managerId: String(r.manager),
-      employeeId: String(r.employee),
-      managerScore: managerScore.get(String(r.task)),
-      clientScore: r.score,
-      ratedAt: r.createdAt,
-    }));
+  const list = await db.query(
+    `select c.task_id, c.manager_id, c.employee_id, m.score as manager_score, c.score as client_score, c.created_at
+     from client_ratings c
+     join manager_ratings m on m.task_id = c.task_id
+     where c.org_id = $1`,
+    [orgId]
+  );
+  return list.map((r) => ({
+    taskId: r.task_id,
+    managerId: r.manager_id,
+    employeeId: r.employee_id,
+    managerScore: r.manager_score,
+    clientScore: r.client_score,
+    ratedAt: r.created_at,
+  }));
 }
 
 async function callMlService(pairs) {
@@ -47,7 +44,7 @@ async function callMlService(pairs) {
 }
 
 const STAT_KEYS = ['n', 'managerAvg', 'clientAvg', 'meanGap', 'restN', 'restMeanGap', 'z', 'direction', 'patternScore'];
-const statsOf = (r) => Object.fromEntries(STAT_KEYS.map((k) => [k, r[k] ?? undefined]));
+const statsOf = (r) => Object.fromEntries(STAT_KEYS.filter((k) => r[k] != null).map((k) => [k, r[k]]));
 
 // Creates a card for each newly flagged pair and refreshes the numbers on open cards.
 // A pair that HR has already reviewed is flagged again only after enough NEW ratings
@@ -56,30 +53,44 @@ async function applyResults(orgId, results) {
   let created = 0;
   for (const r of results) {
     if (!r.eligible) continue;
-    const pair = { org: orgId, manager: r.managerId, employee: r.employeeId };
-    const open = await GapCard.findOne({ ...pair, status: 'open' });
+    const pair = [orgId, r.managerId, r.employeeId];
+    const open = await db.one(
+      `select id from gap_cards where org_id = $1 and manager_id = $2 and employee_id = $3 and status = 'open'`,
+      pair
+    );
     if (open) {
-      open.latest = statsOf(r);
-      open.latestAt = new Date();
-      await open.save();
+      await db.query('update gap_cards set latest = $2, latest_at = now() where id = $1', [open.id, statsOf(r)]);
       continue;
     }
     if (!r.flagged) continue;
-    const last = await GapCard.findOne(pair).sort({ createdAt: -1 });
+    const last = await db.one(
+      `select snapshot from gap_cards where org_id = $1 and manager_id = $2 and employee_id = $3
+       order by created_at desc limit 1`,
+      pair
+    );
     if (last && r.n < last.snapshot.n + settings.reflagAfter) continue;
-    try {
-      const card = await GapCard.create({ ...pair, snapshot: statsOf(r), latest: statsOf(r), latestAt: new Date() });
-      created += 1;
-      await audit({ org: orgId, actorLabel: 'FairView analysis', action: 'gapcard.create', entity: 'GapCard', entityId: card._id, detail: `z = ${r.z?.toFixed(2)} over ${r.n} pieces of work` });
-    } catch (err) {
-      if (err.code !== 11000) throw err; // 11000: another run created the same card a moment ago
-    }
+    // "on conflict do nothing": if another run created the same open card a moment ago, skip it.
+    const card = await db.one(
+      `insert into gap_cards (org_id, manager_id, employee_id, snapshot, latest, latest_at)
+       values ($1, $2, $3, $4, $4, now())
+       on conflict (org_id, manager_id, employee_id) where status = 'open' do nothing
+       returning id`,
+      [...pair, statsOf(r)]
+    );
+    if (!card) continue;
+    created += 1;
+    await audit({ org: orgId, actorLabel: 'FairView analysis', action: 'gapcard.create', entity: 'GapCard', entityId: card.id, detail: `z = ${r.z?.toFixed(2)} over ${r.n} pieces of work` });
   }
   return created;
 }
 
 async function runAnalysis(orgId) {
-  const save = (fields) => Organization.updateOne({ _id: orgId }, { $set: { analysis: { lastRunAt: new Date(), ...fields } } });
+  const save = ({ lastStatus, lastError = null, pairsAnalysed = null }) =>
+    db.query(
+      `update organizations set analysis_last_run_at = now(), analysis_last_status = $2,
+         analysis_last_error = $3, analysis_pairs_analysed = $4 where id = $1`,
+      [orgId, lastStatus, lastError ? String(lastError).slice(0, 500) : null, pairsAnalysed]
+    );
   if (!mlUrl) {
     await save({ lastStatus: 'disabled' });
     return { status: 'disabled' };

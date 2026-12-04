@@ -1,11 +1,7 @@
 // The emails FairView sends, and the code that sends them.
 // Emails are always sent AFTER the database change has been saved, never inside a
 // transaction, so a failed save can never have sent an email.
-const Organization = require('../models/Organization');
-const Project = require('../models/Project');
-const Task = require('../models/Task');
-const User = require('../models/User');
-const RatingLink = require('../models/RatingLink');
+const db = require('../db');
 const { sendMail } = require('./mailer');
 const links = require('./links');
 
@@ -39,26 +35,29 @@ function ratingEmail({ kind, clientName, orgName, employeeName, taskTitle, proje
 // Returns true if the email went out, false if it failed (the link still exists and can be resent).
 async function sendRatingLink(linkId, kind = 'request') {
   try {
-    const link = await RatingLink.findById(linkId);
-    const [org, project, task] = await Promise.all([
-      Organization.findById(link.org).select('name'),
-      Project.findById(link.project).select('name'),
-      Task.findById(link.task).select('title employee'),
-    ]);
-    const employee = await User.findById(task.employee).select('name');
+    const r = await db.one(
+      `select l.id, l.client_name, l.client_email, l.expires_at, o.name as org_name, p.name as project_name,
+              t.title, e.name as employee_name
+       from rating_links l
+       join organizations o on o.id = l.org_id
+       join projects p on p.id = l.project_id
+       join tasks t on t.id = l.task_id
+       join users e on e.id = t.employee_id
+       where l.id = $1`,
+      [linkId]
+    );
     const mail = ratingEmail({
       kind,
-      clientName: link.clientName,
-      orgName: org.name,
-      employeeName: employee.name,
-      taskTitle: task.title,
-      projectName: project.name,
-      url: links.ratingUrl(link._id),
-      expiresAt: link.expiresAt,
+      clientName: r.client_name,
+      orgName: r.org_name,
+      employeeName: r.employee_name,
+      taskTitle: r.title,
+      projectName: r.project_name,
+      url: links.ratingUrl(r.id),
+      expiresAt: r.expires_at,
     });
-    await sendMail({ to: link.clientEmail, ...mail });
-    // RatingLink is not a locked model, so this update is allowed.
-    await RatingLink.updateOne({ _id: link._id }, { $set: kind === 'reminder' ? { remindedAt: new Date() } : { sentAt: new Date() } });
+    await sendMail({ to: r.client_email, ...mail });
+    await db.query(`update rating_links set ${kind === 'reminder' ? 'reminded_at' : 'sent_at'} = now() where id = $1`, [r.id]);
     return true;
   } catch (err) {
     console.error(`Could not send rating email for link ${linkId}:`, err.message);
@@ -68,19 +67,22 @@ async function sendRatingLink(linkId, kind = 'request') {
 
 async function sendInvite(userId, nonce, invitedByName) {
   try {
-    const user = await User.findById(userId).select('name email role org inviteExpiresAt');
-    const org = await Organization.findById(user.org).select('name');
+    const user = await db.one(
+      `select u.name, u.email, u.role, u.invite_expires_at, o.name as org_name
+       from users u join organizations o on o.id = u.org_id where u.id = $1`,
+      [userId]
+    );
     await sendMail({
       to: user.email,
-      subject: `${invitedByName} invited you to ${org.name} on FairView`,
+      subject: `${invitedByName} invited you to ${user.org_name} on FairView`,
       text: [
         `Hi ${user.name},`,
         '',
-        `${invitedByName} has added you to ${org.name} on FairView as ${user.role === 'hr' ? 'an HR admin' : `a ${user.role}`}.`,
+        `${invitedByName} has added you to ${user.org_name} on FairView as ${user.role === 'hr' ? 'an HR admin' : `a ${user.role}`}.`,
         'Choose your password here to get started:',
-        links.inviteUrl(user._id, nonce),
+        links.inviteUrl(userId, nonce),
         '',
-        `This link works once and expires on ${day(user.inviteExpiresAt)}.`,
+        `This link works once and expires on ${day(user.invite_expires_at)}.`,
         '',
         'FairView',
       ].join('\n'),

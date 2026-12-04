@@ -1,7 +1,6 @@
 // Gap Cards: the backend sends rated pairs to the ML service and turns its answer into cards.
 // The ML service is replaced by a small fake server here; the real one has its own tests (ml/tests).
 const express = require('express');
-const mongoose = require('mongoose');
 const db = require('../helpers/db');
 
 let stub;
@@ -10,8 +9,6 @@ let lastRequest;
 
 let fx; // fixtures, loaded after ML_URL is set
 let analysis;
-let GapCard;
-let Organization;
 let c;
 
 beforeAll(async () => {
@@ -29,8 +26,6 @@ beforeAll(async () => {
   // Load the app only now, so it picks up ML_URL.
   fx = require('../helpers/fixtures');
   analysis = require('../../src/services/analysis');
-  GapCard = require('../../src/models/GapCard');
-  Organization = require('../../src/models/Organization');
   await db.connect();
   c = await fx.makeCompany();
   // Rahul: 3 pieces for Priya (manager 2, client 5) and 3 for Aman (4 and 4).
@@ -68,9 +63,9 @@ describe('Turning results into Gap Cards', () => {
     stubAnswer = flaggedAnswer;
     const result = await analysis.runAnalysis(c.org._id);
     expect(result).toMatchObject({ status: 'ok', cardsCreated: 1, pairsAnalysed: 6 });
-    const cards = await GapCard.find({ org: c.org._id });
+    const cards = await db.sql('select * from gap_cards where org_id = $1', [c.org._id]);
     expect(cards).toHaveLength(1);
-    expect(String(cards[0].employee)).toBe(String(c.priya._id));
+    expect(cards[0].employee_id).toBe(c.priya._id);
     expect(cards[0].snapshot).toMatchObject({ z: -6.2, direction: 'lower', n: 3 });
   });
 
@@ -78,7 +73,7 @@ describe('Turning results into Gap Cards', () => {
     stubAnswer = (b) => flaggedAnswer(b, { z: -7.5 });
     const result = await analysis.runAnalysis(c.org._id);
     expect(result.cardsCreated).toBe(0);
-    const card = await GapCard.findOne({ org: c.org._id });
+    const card = await db.sqlOne('select * from gap_cards where org_id = $1', [c.org._id]);
     expect(card.snapshot.z).toBe(-6.2); // the reason for the card never changes
     expect(card.latest.z).toBe(-7.5);
   });
@@ -118,8 +113,8 @@ describe('When the ML service is down', () => {
     stubAnswer = () => 'fail';
     const result = await analysis.runAnalysis(c.org._id);
     expect(result.status).toBe('failed');
-    const org = await Organization.findById(c.org._id);
-    expect(org.analysis.lastStatus).toBe('failed');
+    const org = await db.sqlOne('select analysis_last_status from organizations where id = $1', [c.org._id]);
+    expect(org.analysis_last_status).toBe('failed');
     const overview = await fx.api.get(c.hr, '/api/insights/overview');
     expect(overview.body.analysis.lastStatus).toBe('failed');
   });
@@ -144,6 +139,5 @@ describe('Overview numbers', () => {
     const res = await fx.api.get(c.rahul, '/api/insights/team');
     const priya = res.body.people.find((p) => p.name === 'AcmePriya');
     expect(priya).toMatchObject({ n: 3, managerAvg: 2, clientAvg: 5, meanGap: -3 });
-    expect(mongoose.connection.readyState).toBe(1);
   });
 });

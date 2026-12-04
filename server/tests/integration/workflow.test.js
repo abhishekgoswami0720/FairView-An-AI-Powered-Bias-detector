@@ -1,11 +1,6 @@
 // The core loop: assign -> submit -> manager rates (blind) -> deliver -> client rates via link.
 const request = require('supertest');
 const app = require('../../src/app');
-const Task = require('../../src/models/Task');
-const RatingLink = require('../../src/models/RatingLink');
-const ClientRating = require('../../src/models/ClientRating');
-const ManagerRating = require('../../src/models/ManagerRating');
-const AuditLog = require('../../src/models/AuditLog');
 const db = require('../helpers/db');
 const { makeCompany, api, lastEmailTo, tokenFrom, workTo } = require('../helpers/fixtures');
 
@@ -47,7 +42,7 @@ describe('Projects', () => {
     expect((await api.patch(c.rahul, `/api/projects/${c.saraProject._id}/client`, { name: 'Z', email: 'z@client.example' })).status).toBe(403);
     const res = await api.patch(c.hr, `/api/projects/${c.saraProject._id}/client`, { name: 'Tom New', email: 'tom.new@medicore.example' });
     expect(res.status).toBe(200);
-    const entry = await AuditLog.findOne({ action: 'project.client.change', entityId: String(c.saraProject._id) });
+    const entry = await db.sqlOne(`select * from audit_log where action = 'project.client.change' and entity_id = $1`, [c.saraProject._id]);
     expect(entry.detail).toMatch(/-> tom.new@medicore.example/);
   });
 });
@@ -65,7 +60,7 @@ describe('Assigning and doing the work', () => {
     await api.patch(c.priya, `/api/tasks/${id}/status`, { status: 'in_progress' }).expect(200);
     expect((await api.patch(c.priya, `/api/tasks/${id}/status`, { status: 'submitted' })).status).toBe(400); // needs a link or note
     await api.patch(c.priya, `/api/tasks/${id}/status`, { status: 'submitted', submission: 'https://git/pr/2' }).expect(200);
-    expect((await Task.findById(id)).submittedAt).toBeInstanceOf(Date);
+    expect((await db.sqlOne('select submitted_at from tasks where id = $1', [id])).submitted_at).toBeInstanceOf(Date);
   });
 
   test("someone else's work cannot be moved", async () => {
@@ -99,8 +94,8 @@ describe('The manager rates first (blind)', () => {
     const { id } = await work('submitted');
     const res = await api.post(c.rahul, `/api/tasks/${id}/deliver`);
     expect(res.status).toBe(409);
-    expect(await RatingLink.countDocuments({ task: id })).toBe(0);
-    expect((await Task.findById(id)).status).toBe('submitted');
+    expect((await db.sqlOne('select count(*) as n from rating_links where task_id = $1', [id])).n).toBe(0);
+    expect((await db.sqlOne('select status from tasks where id = $1', [id])).status).toBe('submitted');
   });
 
   test('rates once, 1 to 5 stars, only his own team', async () => {
@@ -109,7 +104,7 @@ describe('The manager rates first (blind)', () => {
     expect((await api.post(c.sara, `/api/tasks/${id}/rating`, { score: 4 })).status).toBe(403);
     expect((await api.post(c.rahul, `/api/tasks/${id}/rating`, { score: 4, comment: 'Good' })).status).toBe(201);
     expect((await api.post(c.rahul, `/api/tasks/${id}/rating`, { score: 5 })).status).toBe(409);
-    expect((await ManagerRating.findOne({ task: id })).score).toBe(4);
+    expect((await db.sqlOne('select score from manager_ratings where task_id = $1', [id])).score).toBe(4);
   });
 });
 
@@ -122,7 +117,7 @@ describe('Delivery and the client rating link', () => {
     const mail = lastEmailTo(c.project.client.email);
     expect(mail.subject).toMatch(/Payment retry/);
     expect(mail.text).toMatch(/AcmePriya/);
-    expect((await Task.findById(id)).status).toBe('delivered');
+    expect((await db.sqlOne('select status from tasks where id = $1', [id])).status).toBe('delivered');
     expect((await api.post(c.rahul, `/api/tasks/${id}/deliver`)).status).toBe(409);
   });
 
@@ -139,9 +134,9 @@ describe('Delivery and the client rating link', () => {
     expect((await request(app).post(`/api/public/rate/${token}`).send({ score: 0 })).status).toBe(400);
     expect((await request(app).post(`/api/public/rate/${token}`).send({ score: 5, comment: 'Great' })).status).toBe(201);
     expect((await request(app).post(`/api/public/rate/${token}`).send({ score: 1 })).status).toBe(409);
-    const rating = await ClientRating.findOne({ task: id });
-    expect(rating).toMatchObject({ score: 5, comment: 'Great', clientEmail: c.project.client.email });
-    expect(String(rating.manager)).toBe(String(c.rahul._id));
+    const rating = await db.sqlOne('select * from client_ratings where task_id = $1', [id]);
+    expect(rating).toMatchObject({ score: 5, comment: 'Great', client_email: c.project.client.email });
+    expect(rating.manager_id).toBe(c.rahul._id);
     expect((await request(app).get(`/api/public/rate/${token}`)).body.state).toBe('used');
   });
 
@@ -149,7 +144,7 @@ describe('Delivery and the client rating link', () => {
     const { id, token } = await work('delivered');
     const results = await Promise.all([1, 2, 3].map((s) => request(app).post(`/api/public/rate/${token}`).send({ score: s + 2 })));
     expect(results.filter((r) => r.status === 201)).toHaveLength(1);
-    expect(await ClientRating.countDocuments({ task: id })).toBe(1);
+    expect((await db.sqlOne('select count(*) as n from client_ratings where task_id = $1', [id])).n).toBe(1);
   });
 
   test('a forged or altered link is refused', async () => {
@@ -162,7 +157,7 @@ describe('Delivery and the client rating link', () => {
 
   test('an expired link is refused', async () => {
     const { id, token } = await work('delivered');
-    await RatingLink.updateOne({ task: id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    await db.sql(`update rating_links set expires_at = now() - interval '1 second' where task_id = $1`, [id]);
     expect((await request(app).get(`/api/public/rate/${token}`)).body.state).toBe('expired');
     expect((await request(app).post(`/api/public/rate/${token}`).send({ score: 4 })).status).toBe(410);
   });
@@ -182,11 +177,11 @@ describe('Delivery and the client rating link', () => {
 
   test('the whole loop is in the audit log, the client included', async () => {
     const { id } = await work('client_rated');
-    const actions = (await AuditLog.find({ $or: [{ entityId: id }, { entity: { $in: ['ManagerRating', 'ClientRating'] } }] })).map((a) => a.action);
+    const actions = (await db.sql(`select action from audit_log where entity_id = $1 or entity in ('ManagerRating', 'ClientRating') order by created_at`, [id])).map((a) => a.action);
     for (const action of ['task.create', 'task.in_progress', 'task.submitted', 'rating.manager.create', 'task.deliver', 'rating.client.create']) {
       expect(actions).toContain(action);
     }
-    const clientEntry = await AuditLog.findOne({ action: 'rating.client.create' });
+    const clientEntry = await db.sqlOne(`select actor_id as actor, actor_label as "actorLabel" from audit_log where action = 'rating.client.create'`);
     expect(clientEntry.actorLabel).toBe(`client ${c.project.client.email}`);
   });
 });

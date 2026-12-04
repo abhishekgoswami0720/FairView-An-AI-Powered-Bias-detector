@@ -1,12 +1,10 @@
 // Companies, people and logins.
 const crypto = require('crypto');
-const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { parse } = require('csv-parse/sync');
-const Organization = require('../models/Organization');
-const User = require('../models/User');
-const { ROLES } = require('../models/User');
+const db = require('../db');
+const rows = require('../db/rows');
 const audit = require('../utils/audit');
 const { auditBy } = require('../utils/audit');
 const httpError = require('../utils/httpError');
@@ -15,29 +13,35 @@ const { required, jwtExpiresIn, inviteDays } = require('../config/env');
 const links = require('./links');
 const emails = require('./emails');
 
+const ROLES = ['hr', 'manager', 'employee'];
 const BCRYPT_COST = 10;
 const MAX_IMPORT_ROWS = 500;
 
+// `user` is a users row (snake_case).
 function loginToken(user) {
-  return jwt.sign({ sub: String(user._id) }, required('JWT_SECRET'), { expiresIn: jwtExpiresIn });
+  return jwt.sign({ sub: String(user.id) }, required('JWT_SECRET'), { expiresIn: jwtExpiresIn });
 }
 
 function publicUser(user, orgName) {
-  return { id: user._id, name: user.name, email: user.email, role: user.role, org: user.org, orgName };
+  return { id: user.id, name: user.name, email: user.email, role: user.role, org: user.org_id, orgName };
 }
+
+const orgName = async (orgId) => (await db.one('select name from organizations where id = $1', [orgId])).name;
 
 // A new company signs up. This is the only public way to create an account, and it can
 // only create a brand-new company with its first HR admin: nobody can join an existing
 // company or choose a role this way.
-async function signupOrganization({ orgName, name, email, password }) {
+async function signupOrganization({ orgName: name, name: personName, email, password }) {
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
-  let org;
-  let user;
-  await mongoose.connection.transaction(async (session) => {
-    if (await User.exists({ email }).session(session)) throw httpError(409, 'An account with this email already exists.');
-    [org] = await Organization.create([{ name: orgName }], { session });
-    [user] = await User.create([{ org: org._id, name, email, passwordHash, role: 'hr' }], { session });
-    await audit({ org: org._id, actor: user._id, action: 'org.create', entity: 'Organization', entityId: org._id }, session);
+  const { org, user } = await db.tx(async (t) => {
+    if (await t.one('select 1 from users where email = $1', [email])) throw httpError(409, 'An account with this email already exists.');
+    const newOrg = await t.one('insert into organizations (name) values ($1) returning *', [name]);
+    const newUser = await t.one(
+      `insert into users (org_id, name, email, password_hash, role) values ($1, $2, $3, $4, 'hr') returning *`,
+      [newOrg.id, personName, email, passwordHash]
+    );
+    await audit({ org: newOrg.id, actor: newUser.id, action: 'org.create', entity: 'Organization', entityId: newOrg.id }, t);
+    return { org: newOrg, user: newUser };
   });
   return { token: loginToken(user), user: publicUser(user, org.name) };
 }
@@ -53,20 +57,24 @@ function newInvite() {
 // so HR never knows anyone's password.
 async function inviteUser(req, { name, email, role }) {
   const invite = newInvite();
-  const user = await User.create({ org: req.user.org, name, email, role, ...invite });
-  await auditBy(req, { action: 'user.invite', entity: 'User', entityId: user._id, detail: `${email} as ${role}` });
-  const emailSent = await emails.sendInvite(user._id, invite.inviteNonce, req.user.name);
-  return { user, emailSent };
+  const user = await db.one(
+    `insert into users (org_id, name, email, role, invite_nonce, invite_expires_at)
+     values ($1, $2, $3, $4, $5, $6) returning *`,
+    [req.user.org, name, email, role, invite.inviteNonce, invite.inviteExpiresAt]
+  );
+  await auditBy(req, { action: 'user.invite', entity: 'User', entityId: user.id, detail: `${email} as ${role}` });
+  const emailSent = await emails.sendInvite(user.id, invite.inviteNonce, req.user.name);
+  return { user: rows.user(user), emailSent };
 }
 
 async function resendInvite(req, userId) {
-  const user = await User.findOne({ _id: userId, org: req.user.org }).select('+passwordHash');
+  const user = await db.one('select id, password_hash from users where id = $1 and org_id = $2', [userId, req.user.org]);
   if (!user) throw httpError(404, 'Person not found.');
-  if (user.passwordHash) throw httpError(409, 'This person has already set their password.');
+  if (user.password_hash) throw httpError(409, 'This person has already set their password.');
   const invite = newInvite(); // the new nonce makes every older invite link stop working
-  await User.updateOne({ _id: user._id }, { $set: invite });
-  await auditBy(req, { action: 'user.invite.resend', entity: 'User', entityId: user._id });
-  return { emailSent: await emails.sendInvite(user._id, invite.inviteNonce, req.user.name) };
+  await db.query('update users set invite_nonce = $2, invite_expires_at = $3 where id = $1', [user.id, invite.inviteNonce, invite.inviteExpiresAt]);
+  await auditBy(req, { action: 'user.invite.resend', entity: 'User', entityId: user.id });
+  return { emailSent: await emails.sendInvite(user.id, invite.inviteNonce, req.user.name) };
 }
 
 // CSV with the columns name, email, role (header row required). Each row is added on its
@@ -94,7 +102,7 @@ async function importUsers(req, csvText) {
       const { user, emailSent } = await inviteUser(req, { name, email, role });
       created.push({ line, id: user._id, name, email, role, emailSent });
     } catch (err) {
-      errors.push({ line, error: err.code === 11000 ? 'This email already has an account.' : err.message });
+      errors.push({ line, error: err.code === '23505' ? 'This email already has an account.' : err.message });
     }
   }
   return { created, errors };
@@ -102,17 +110,16 @@ async function importUsers(req, csvText) {
 
 async function describeInvite(token) {
   const user = await findInvitedUser(token);
-  const org = await Organization.findById(user.org).select('name');
-  return { name: user.name, email: user.email, role: user.role, orgName: org.name };
+  return { name: user.name, email: user.email, role: user.role, orgName: await orgName(user.org_id) };
 }
 
 async function findInvitedUser(token) {
   const userId = links.idFromToken(token);
-  const user = userId && (await User.findById(userId).select('+inviteNonce +passwordHash'));
-  if (!user || !user.inviteNonce || !links.matches('invite', token, user.inviteNonce)) {
+  const user = userId && (await db.one('select * from users where id = $1', [userId]));
+  if (!user || !user.invite_nonce || !links.matches('invite', token, user.invite_nonce)) {
     throw httpError(404, 'This invite link is not valid or has already been used.');
   }
-  if (user.inviteExpiresAt < new Date()) throw httpError(410, 'This invite has expired. Ask your HR team to send a new one.');
+  if (user.invite_expires_at < new Date()) throw httpError(410, 'This invite has expired. Ask your HR team to send a new one.');
   if (!user.active) throw httpError(403, 'This account has been deactivated.');
   return user;
 }
@@ -121,14 +128,14 @@ async function acceptInvite(token, password) {
   const user = await findInvitedUser(token);
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   // Only succeeds if the nonce is still the one in the link, so the link works exactly once.
-  const result = await User.updateOne(
-    { _id: user._id, inviteNonce: user.inviteNonce },
-    { $set: { passwordHash }, $unset: { inviteNonce: 1, inviteExpiresAt: 1 } }
+  const updated = await db.one(
+    `update users set password_hash = $3, invite_nonce = null, invite_expires_at = null
+     where id = $1 and invite_nonce = $2 returning *`,
+    [user.id, user.invite_nonce, passwordHash]
   );
-  if (result.modifiedCount !== 1) throw httpError(409, 'This invite link has already been used.');
-  await audit({ org: user.org, actor: user._id, action: 'user.invite.accept', entity: 'User', entityId: user._id });
-  const org = await Organization.findById(user.org).select('name');
-  return { token: loginToken(user), user: publicUser(user, org.name) };
+  if (!updated) throw httpError(409, 'This invite link has already been used.');
+  await audit({ org: user.org_id, actor: user.id, action: 'user.invite.accept', entity: 'User', entityId: user.id });
+  return { token: loginToken(updated), user: publicUser(updated, await orgName(user.org_id)) };
 }
 
 // Runs a bcrypt check even when the email is unknown, so both cases take the same time
@@ -136,14 +143,13 @@ async function acceptInvite(token, password) {
 const DUMMY_HASH = bcrypt.hashSync('fairview-timing-guard', BCRYPT_COST);
 
 async function login(email, password) {
-  const user = await User.findOne({ email }).select('+passwordHash');
-  const ok = await bcrypt.compare(password, user?.passwordHash || DUMMY_HASH);
-  if (!user || !user.passwordHash || !ok) throw httpError(401, 'Wrong email or password.');
+  const user = await db.one('select * from users where email = $1', [email]);
+  const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
+  if (!user || !user.password_hash || !ok) throw httpError(401, 'Wrong email or password.');
   if (!user.active) throw httpError(403, 'This account has been deactivated. Contact your HR team.');
-  const org = await Organization.findById(user.org).select('name');
-  return { token: loginToken(user), user: publicUser(user, org.name) };
+  return { token: loginToken(user), user: publicUser(user, await orgName(user.org_id)) };
 }
 
 module.exports = {
-  signupOrganization, inviteUser, resendInvite, importUsers, describeInvite, acceptInvite, login, publicUser,
+  signupOrganization, inviteUser, resendInvite, importUsers, describeInvite, acceptInvite, login, publicUser, orgName, ROLES,
 };

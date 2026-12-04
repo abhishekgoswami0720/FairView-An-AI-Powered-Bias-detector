@@ -1,10 +1,9 @@
-// Starts one throw-away MongoDB replica set for the whole test run.
-// It runs in memory, so the tests need no database of your own. The first run downloads a
-// MongoDB program (about 100 MB); set MONGOMS_SYSTEM_BINARY to use one you already have.
-const { MongoMemoryReplSet } = require('mongodb-memory-server');
+// Starts one throw-away PostgreSQL for the whole test run (see src/db/local.js).
+// Each test file then makes its own empty database in it (helpers/db.js).
+const { startLocalPostgres } = require('../../src/db/local');
 
 module.exports = async () => {
-  const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
-  globalThis.__MONGO_REPLSET__ = replSet;
-  process.env.MONGO_TEST_URI = replSet.getUri();
+  const local = await startLocalPostgres({ database: 'postgres_admin' });
+  globalThis.__FAIRVIEW_PG__ = local;
+  process.env.PG_TEST_ADMIN_URL = local.url;
 };

@@ -1,10 +1,7 @@
 const request = require('supertest');
 const app = require('../../src/app');
-const User = require('../../src/models/User');
-const Organization = require('../../src/models/Organization');
-const AuditLog = require('../../src/models/AuditLog');
 const db = require('../helpers/db');
-const { makeCompany, api, lastEmailTo, tokenFrom, PASSWORD } = require('../helpers/fixtures');
+const { makeCompany, makeUser, api, lastEmailTo, tokenFrom, PASSWORD } = require('../helpers/fixtures');
 
 let c;
 beforeAll(async () => {
@@ -29,7 +26,7 @@ describe('Company sign-up', () => {
   test('cannot reuse an email that already has an account', async () => {
     const res = await signup({ orgName: 'Other', name: 'X', email: c.priya.email, password: 'long-password' });
     expect(res.status).toBe(409);
-    expect(await Organization.countDocuments({ name: 'Other' })).toBe(0); // nothing half-created
+    expect((await db.sqlOne(`select count(*) as n from organizations where name = 'Other'`)).n).toBe(0); // nothing half-created
   });
 
   test('checks every field', async () => {
@@ -74,14 +71,14 @@ describe('Tokens', () => {
   });
 
   test('a deactivated person is locked out at once, even with a valid token', async () => {
-    const temp = await User.create({ org: c.org._id, role: 'employee', name: 'Temp', email: 'temp@fv.test' });
+    const temp = await makeUser(c.org, 'employee', 'Temp', { email: 'temp@fv.test', passwordHash: null });
     expect((await api.get(temp, '/api/tasks')).status).toBe(200);
     expect((await api.patch(c.hr, `/api/users/${temp._id}`, { active: false })).status).toBe(200);
     expect((await api.get(temp, '/api/tasks')).status).toBe(401);
   });
 
   test('a role change takes effect at once', async () => {
-    const temp = await User.create({ org: c.org._id, role: 'employee', name: 'Temp2', email: 'temp2@fv.test' });
+    const temp = await makeUser(c.org, 'employee', 'Temp2', { email: 'temp2@fv.test', passwordHash: null });
     expect((await api.get(temp, '/api/insights/team')).status).toBe(403);
     await api.patch(c.hr, `/api/users/${temp._id}`, { role: 'manager' }).expect(200);
     expect((await api.get(temp, '/api/insights/team')).status).toBe(200);
@@ -111,7 +108,7 @@ describe('Invites', () => {
   test('a new invite makes the old link stop working', async () => {
     await api.post(c.hr, '/api/users', { name: 'Isha', email: 'isha@fv.test', role: 'employee' }).expect(201);
     const oldToken = tokenFrom(lastEmailTo('isha@fv.test'), 'invite');
-    const user = await User.findOne({ email: 'isha@fv.test' });
+    const user = await db.sqlOne(`select id as "_id", password_hash as "passwordHash", invite_nonce as "inviteNonce" from users where email = 'isha@fv.test'`);
     await api.post(c.hr, `/api/users/${user._id}/resend-invite`).expect(200);
     const newToken = tokenFrom(lastEmailTo('isha@fv.test'), 'invite');
     expect(newToken).not.toBe(oldToken);
@@ -122,7 +119,7 @@ describe('Invites', () => {
   test('an expired invite is refused', async () => {
     await api.post(c.hr, '/api/users', { name: 'Old', email: 'old@fv.test', role: 'employee' }).expect(201);
     const token = tokenFrom(lastEmailTo('old@fv.test'), 'invite');
-    await User.updateOne({ email: 'old@fv.test' }, { $set: { inviteExpiresAt: new Date(Date.now() - 1000) } });
+    await db.sql(`update users set invite_expires_at = now() - interval '1 second' where email = 'old@fv.test'`);
     expect((await request(app).post(`/api/public/invite/${token}`).send({ password: 'whatever-123' })).status).toBe(410);
   });
 
@@ -132,7 +129,7 @@ describe('Invites', () => {
     }
     const other = await makeCompany('Globex');
     const res = await api.post(other.hr, '/api/users', { name: 'Y', email: 'y@fv.test', role: 'employee' });
-    expect((await User.findById(res.body.user.id ?? res.body.user._id)).org.toString()).toBe(String(other.org._id));
+    expect((await db.sqlOne('select org_id from users where id = $1', [res.body.user.id ?? res.body.user._id])).org_id).toBe(other.org._id);
   });
 
   test('HR imports people from a CSV file; bad rows are reported, good rows still added', async () => {
@@ -162,7 +159,7 @@ describe('Invites', () => {
   });
 
   test('every invite is in the audit log', async () => {
-    expect(await AuditLog.countDocuments({ org: c.org._id, action: 'user.invite' })).toBeGreaterThanOrEqual(4);
+    expect((await db.sqlOne(`select count(*) as n from audit_log where org_id = $1 and action = 'user.invite'`, [c.org._id])).n).toBeGreaterThanOrEqual(4);
   });
 });
 

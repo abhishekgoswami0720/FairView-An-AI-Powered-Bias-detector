@@ -4,40 +4,47 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const app = require('../../src/app');
-const Organization = require('../../src/models/Organization');
-const User = require('../../src/models/User');
-const Project = require('../../src/models/Project');
+const db = require('../../src/db');
+const rows = require('../../src/db/rows');
 const { outbox } = require('../../src/services/mailer');
 
 const PASSWORD = 'password123';
 let hash;
 let counter = 0;
 
-async function makeUser(org, role, name, extra = {}) {
+// Returns the user as the API shows it ({ _id, name, email, role, ... }).
+async function makeUser(org, role, name, { email, passwordHash } = {}) {
   hash ||= await bcrypt.hash(PASSWORD, 4);
   counter += 1;
-  return User.create({ org: org._id, role, name, email: `${name.toLowerCase()}.${counter}@fv.test`, passwordHash: hash, ...extra });
+  const row = await db.one(
+    'insert into users (org_id, role, name, email, password_hash) values ($1, $2, $3, $4, $5) returning *',
+    [org._id, role, name, email || `${name.toLowerCase()}.${counter}@fv.test`, passwordHash === undefined ? hash : passwordHash]
+  );
+  return rows.user(row);
+}
+
+async function makeProject(org, manager, name, client) {
+  const row = await db.one(
+    `insert into projects (org_id, name, manager_id, client_name, client_email, client_company)
+     values ($1, $2, $3, $4, $5, $6) returning *`,
+    [org._id, name, manager._id, client.name, client.email, client.company]
+  );
+  return rows.project(row);
 }
 
 const auth = (user) => `Bearer ${jwt.sign({ sub: String(user._id) }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
 
 // One company: HR, two managers, three employees, one project per manager.
 async function makeCompany(name = 'Acme') {
-  const org = await Organization.create({ name });
+  const org = rows.organization(await db.one('insert into organizations (name) values ($1) returning *', [name]));
   const hr = await makeUser(org, 'hr', `${name}Hr`);
   const rahul = await makeUser(org, 'manager', `${name}Rahul`);
   const sara = await makeUser(org, 'manager', `${name}Sara`);
   const priya = await makeUser(org, 'employee', `${name}Priya`);
   const aman = await makeUser(org, 'employee', `${name}Aman`);
   const dev = await makeUser(org, 'employee', `${name}Dev`);
-  const project = await Project.create({
-    org: org._id, name: 'Checkout', manager: rahul._id,
-    client: { name: 'Mark Ellis', email: `mark.${org._id}@client.example`, company: 'ShopWave' },
-  });
-  const saraProject = await Project.create({
-    org: org._id, name: 'Data platform', manager: sara._id,
-    client: { name: 'Tom Reid', email: `tom.${org._id}@client.example`, company: 'Medicore' },
-  });
+  const project = await makeProject(org, rahul, 'Checkout', { name: 'Mark Ellis', email: `mark.${org._id}@client.example`, company: 'ShopWave' });
+  const saraProject = await makeProject(org, sara, 'Data platform', { name: 'Tom Reid', email: `tom.${org._id}@client.example`, company: 'Medicore' });
   return { org, hr, rahul, sara, priya, aman, dev, project, saraProject };
 }
 

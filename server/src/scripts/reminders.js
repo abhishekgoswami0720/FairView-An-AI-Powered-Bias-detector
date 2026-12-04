@@ -1,24 +1,20 @@
 // Sends ONE reminder for each rating link that has not been used after a few days
 // (REMINDER_AFTER_DAYS, default 3). Run it once a day, for example with cron:
 //   0 10 * * *  cd /path/to/server && npm run reminders
-const mongoose = require('mongoose');
-const { required, reminderAfterDays } = require('../config/env');
-const connectDB = require('../config/db');
-const RatingLink = require('../models/RatingLink');
+const { reminderAfterDays, databaseUrl, databaseSsl } = require('../config/env');
+const db = require('../db');
 const { sendRatingLink } = require('../services/emails');
 
 async function main() {
-  await connectDB(required('MONGODB_URI'));
-  const now = new Date();
-  const due = await RatingLink.find({
-    usedAt: null,
-    revokedAt: null,
-    remindedAt: null,
-    expiresAt: { $gt: now },
-    sentAt: { $lt: new Date(now.getTime() - reminderAfterDays * 24 * 60 * 60 * 1000) },
-  }).select('_id');
+  db.connect(databaseUrl, databaseSsl);
+  const due = await db.query(
+    `select id from rating_links
+     where used_at is null and revoked_at is null and reminded_at is null
+       and expires_at > now() and sent_at < now() - make_interval(days => $1)`,
+    [reminderAfterDays]
+  );
   let sent = 0;
-  for (const link of due) if (await sendRatingLink(link._id, 'reminder')) sent += 1;
+  for (const link of due) if (await sendRatingLink(link.id, 'reminder')) sent += 1;
   console.log(`Reminders sent: ${sent} of ${due.length} due.`);
 }
 
@@ -27,4 +23,4 @@ main()
     console.error(err.message);
     process.exitCode = 1;
   })
-  .finally(() => mongoose.disconnect());
+  .finally(() => db.close());

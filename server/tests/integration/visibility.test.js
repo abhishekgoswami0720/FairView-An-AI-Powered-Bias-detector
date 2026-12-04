@@ -1,8 +1,4 @@
 // Who can see what, and no company can ever see another company's data.
-const Task = require('../../src/models/Task');
-const ClientRating = require('../../src/models/ClientRating');
-const ManagerRating = require('../../src/models/ManagerRating');
-const AuditLog = require('../../src/models/AuditLog');
 const db = require('../helpers/db');
 const { makeCompany, api, workTo } = require('../helpers/fixtures');
 
@@ -36,7 +32,7 @@ describe('Ratings are revealed to the employee only when both are in', () => {
 
   test('if the client never rates, the manager score is shown once the link runs out', async () => {
     const { id } = await work('delivered', { managerScore: 3 });
-    await Task.updateOne({ _id: id }, { $set: { ratingWindowEndsAt: new Date(Date.now() - 1000) } });
+    await db.sql(`update tasks set rating_window_ends_at = now() - interval '1 second' where id = $1`, [id]);
     const r = await ratingsOf(c.priya, id);
     expect(r).toMatchObject({ revealed: true, client: null });
     expect(r.manager.score).toBe(3);
@@ -115,19 +111,19 @@ describe('Companies are sealed off from each other', () => {
 describe('Ratings can never be changed, through the API or the database', () => {
   test.each(['put', 'patch', 'delete'])('%s on a client or manager rating -> 403 for every role, and logged', async (method) => {
     const { id } = await work('client_rated');
-    const client = await ClientRating.findOne({ task: id });
-    const manager = await ManagerRating.findOne({ task: id });
+    const client = await db.sqlOne('select *, id as "_id" from client_ratings where task_id = $1', [id]);
+    const manager = await db.sqlOne('select *, id as "_id" from manager_ratings where task_id = $1', [id]);
     for (const user of [c.hr, c.rahul, c.priya]) {
       expect((await api[method](user, `/api/ratings/client/${client._id}`, { score: 1 })).status).toBe(403);
       expect((await api[method](user, `/api/ratings/manager/${manager._id}`, { score: 5 })).status).toBe(403);
     }
-    expect(await AuditLog.countDocuments({ entityId: String(client._id), outcome: 'blocked' })).toBe(3);
-    expect((await ClientRating.findById(client._id)).score).toBe(client.score);
+    expect((await db.sqlOne(`select count(*) as n from audit_log where entity_id = $1 and outcome = 'blocked'`, [client.id])).n).toBe(3);
+    expect((await db.sqlOne('select score from client_ratings where id = $1', [client.id])).score).toBe(client.score);
   });
 
   test('a direct database update is refused too', async () => {
     const { id } = await work('client_rated');
-    await expect(ClientRating.updateOne({ task: id }, { $set: { score: 1 } })).rejects.toThrow(/locked/);
-    await expect(ManagerRating.deleteOne({ task: id })).rejects.toThrow(/locked/);
+    await expect(db.sql('update client_ratings set score = 1 where task_id = $1', [id])).rejects.toThrow(/locked/);
+    await expect(db.sql('delete from manager_ratings where task_id = $1', [id])).rejects.toThrow(/locked/);
   });
 });

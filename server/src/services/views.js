@@ -6,66 +6,65 @@
 //   Employee  sees both ratings only once they are "revealed": the client has rated, or the
 //             rating link has run out. Before that, she only sees whether each side has rated,
 //             so nobody can lobby the client after seeing a low manager score.
-const mongoose = require('mongoose');
-const Task = require('../models/Task');
-const User = require('../models/User');
-const ManagerRating = require('../models/ManagerRating');
-const ClientRating = require('../models/ClientRating');
-const GapCard = require('../models/GapCard');
-const Organization = require('../models/Organization');
+const db = require('../db');
+const rows = require('../db/rows');
 const sameId = require('../utils/sameId');
 
-const oid = (id) => new mongoose.Types.ObjectId(String(id));
 const round = (x, d = 2) => (x == null || Number.isNaN(x) ? null : Math.round(x * 10 ** d) / 10 ** d);
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 function isRevealed(task, clientRating) {
-  return Boolean(clientRating) || Boolean(task.ratingWindowEndsAt && task.ratingWindowEndsAt < new Date());
+  return Boolean(clientRating) || Boolean(task.ratingWindowEndsAt && new Date(task.ratingWindowEndsAt) < new Date());
 }
 
-// Adds a `ratings` object to each task, following the rules above.
+// Adds a `ratings` object to each task (already mapped with rows.task), following the rules above.
 async function withRatings(tasks, viewer) {
   const ids = tasks.map((t) => t._id);
-  const [managerRatings, clientRatings] = await Promise.all([
-    ManagerRating.find({ task: { $in: ids } }).lean(),
-    ClientRating.find({ task: { $in: ids } }).lean(),
-  ]);
-  const byTask = (list) => new Map(list.map((r) => [String(r.task), r]));
+  const [managerRatings, clientRatings] = ids.length
+    ? await Promise.all([
+        db.query('select * from manager_ratings where task_id = any($1::uuid[])', [ids]),
+        db.query('select * from client_ratings where task_id = any($1::uuid[])', [ids]),
+      ])
+    : [[], []];
+  const byTask = (list) => new Map(list.map((r) => [r.task_id, r]));
   const mByTask = byTask(managerRatings);
   const cByTask = byTask(clientRatings);
 
-  return tasks.map((t) => {
-    const task = typeof t.toJSON === 'function' ? t.toJSON() : t;
-    const m = mByTask.get(String(task._id));
-    const c = cByTask.get(String(task._id));
+  return tasks.map((task) => {
+    const m = mByTask.get(task._id);
+    const c = cByTask.get(task._id);
     const revealed = isRevealed(task, c);
     const isHr = viewer.role === 'hr';
-    const isManager = sameId(task.manager?._id ?? task.manager, viewer.id);
-    const showManager = isHr || isManager || revealed;
-    const showClient = isHr || isManager || revealed;
+    const isManager = sameId(task.manager, viewer.id);
+    const show = isHr || isManager || revealed;
     return {
       ...task,
       ratings: {
         managerDone: Boolean(m),
         clientDone: Boolean(c),
         revealed,
-        manager: m && showManager ? { id: m._id, score: m.score, comment: m.comment || null, at: m.createdAt } : null,
-        client: c && showClient
-          ? { id: c._id, score: c.score, comment: c.comment || null, at: c.createdAt, clientName: c.clientName, ...(isHr ? { clientEmail: c.clientEmail } : {}) }
+        manager: m && show ? { id: m.id, score: m.score, comment: m.comment || null, at: m.created_at } : null,
+        client: c && show
+          ? { id: c.id, score: c.score, comment: c.comment || null, at: c.created_at, clientName: c.client_name, ...(isHr ? { clientEmail: c.client_email } : {}) }
           : null,
       },
     };
   });
 }
 
-// Pairs of (manager stars, client stars) for the same work, grouped by a key.
-async function ratedPairs(filter) {
-  const clientRatings = await ClientRating.find(filter).lean();
-  const managerRatings = await ManagerRating.find({ task: { $in: clientRatings.map((r) => r.task) } }).lean();
-  const mByTask = new Map(managerRatings.map((r) => [String(r.task), r]));
-  return clientRatings
-    .filter((c) => mByTask.has(String(c.task)))
-    .map((c) => ({ task: c.task, manager: c.manager, employee: c.employee, managerScore: mByTask.get(String(c.task)).score, clientScore: c.score, at: c.createdAt }));
+// Pairs of (manager stars, client stars) for the same work. One row per piece of work rated by both.
+async function ratedPairs({ org, manager }) {
+  const list = await db.query(
+    `select c.task_id, c.manager_id, c.employee_id, m.score as manager_score, c.score as client_score, c.created_at
+     from client_ratings c
+     join manager_ratings m on m.task_id = c.task_id
+     where c.org_id = $1 and ($2::uuid is null or c.manager_id = $2)`,
+    [org, manager || null]
+  );
+  return list.map((r) => ({
+    task: r.task_id, manager: r.manager_id, employee: r.employee_id,
+    managerScore: r.manager_score, clientScore: r.client_score, at: r.created_at,
+  }));
 }
 
 function summarise(pairs) {
@@ -81,20 +80,23 @@ function summarise(pairs) {
 
 // Employee: her own record.
 async function employeeRecord(viewer) {
-  const tasks = await Task.find({ org: viewer.org, employee: viewer.id, status: 'delivered' })
-    .sort({ deliveredAt: -1 })
-    .populate('project', 'name client.company')
-    .populate('manager', 'name');
-  const rows = await withRatings(tasks, viewer);
-  const revealed = rows.filter((r) => r.ratings.revealed);
+  const tasks = (
+    await db.query(
+      `${rows.TASK_WITH_NAMES} where t.org_id = $1 and t.employee_id = $2 and t.status = 'delivered'
+       order by t.delivered_at desc`,
+      [viewer.org, viewer.id]
+    )
+  ).map(rows.task);
+  const list = await withRatings(tasks, viewer);
+  const revealed = list.filter((r) => r.ratings.revealed);
   return {
     summary: {
-      delivered: rows.length,
-      clientRated: rows.filter((r) => r.ratings.clientDone).length,
+      delivered: list.length,
+      clientRated: list.filter((r) => r.ratings.clientDone).length,
       clientAvg: round(avg(revealed.filter((r) => r.ratings.client).map((r) => r.ratings.client.score))),
       managerAvg: round(avg(revealed.filter((r) => r.ratings.manager).map((r) => r.ratings.manager.score))),
     },
-    work: rows,
+    work: list,
   };
 }
 
@@ -102,87 +104,93 @@ async function employeeRecord(viewer) {
 // This lets a manager spot his own gap before HR ever needs to.
 async function teamView(viewer) {
   const pairs = await ratedPairs({ org: viewer.org, manager: viewer.id });
-  const employeeIds = [...new Set(pairs.map((p) => String(p.employee)))];
-  const taskEmployees = await Task.distinct('employee', { org: viewer.org, manager: viewer.id });
-  const allIds = [...new Set([...employeeIds, ...taskEmployees.map(String)])];
-  const people = await User.find({ _id: { $in: allIds } }).select('name active');
-  const delivered = await Task.countDocuments({ org: viewer.org, manager: viewer.id, status: 'delivered' });
+  const people = await db.query(
+    `select id, name, active from users
+     where id in (select employee_id from tasks where org_id = $1 and manager_id = $2)
+     order by name`,
+    [viewer.org, viewer.id]
+  );
+  const { delivered } = await db.one(
+    `select count(*) as delivered from tasks where org_id = $1 and manager_id = $2 and status = 'delivered'`,
+    [viewer.org, viewer.id]
+  );
   return {
     overall: { ...summarise(pairs), delivered, clientRated: pairs.length },
-    people: people
-      .map((u) => ({ id: u._id, name: u.name, active: u.active, ...summarise(pairs.filter((p) => sameId(p.employee, u._id))) }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    people: people.map((u) => ({ id: u.id, name: u.name, active: u.active, ...summarise(pairs.filter((p) => p.employee === u.id)) })),
   };
 }
 
 // HR: the company at a glance.
 async function overview(viewer) {
-  const org = oid(viewer.org);
+  const org = viewer.org;
   const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-  const [orgDoc, roleCounts, deliveredRecent, clientRatedRecent, openCards, reviewedCards, pairs, managers] = await Promise.all([
-    Organization.findById(org).select('name analysis'),
-    User.aggregate([{ $match: { org, active: true } }, { $group: { _id: '$role', n: { $sum: 1 } } }]),
-    Task.countDocuments({ org, status: 'delivered', deliveredAt: { $gte: since } }),
-    ClientRating.countDocuments({ org, createdAt: { $gte: since } }),
-    GapCard.countDocuments({ org, status: 'open' }),
-    GapCard.countDocuments({ org, status: 'reviewed' }),
+  const [orgRow, roleCounts, recent, cards, pairs, managers] = await Promise.all([
+    db.one('select * from organizations where id = $1', [org]),
+    db.query('select role, count(*) as n from users where org_id = $1 and active group by role', [org]),
+    db.one(
+      `select (select count(*) from tasks where org_id = $1 and status = 'delivered' and delivered_at >= $2) as delivered,
+              (select count(*) from client_ratings where org_id = $1 and created_at >= $2) as client_rated`,
+      [org, since]
+    ),
+    db.one(
+      `select count(*) filter (where status = 'open') as open, count(*) filter (where status = 'reviewed') as reviewed
+       from gap_cards where org_id = $1`,
+      [org]
+    ),
     ratedPairs({ org }),
-    User.find({ org, role: 'manager' }).select('name active'),
+    db.query(`select id, name, active from users where org_id = $1 and role = 'manager' order by name`, [org]),
   ]);
-  const people = Object.fromEntries(roleCounts.map((r) => [r._id, r.n]));
+  const people = Object.fromEntries(roleCounts.map((r) => [r.role, r.n]));
   return {
-    orgName: orgDoc.name,
-    analysis: orgDoc.analysis || null,
+    orgName: orgRow.name,
+    analysis: rows.organization(orgRow).analysis,
     people: { hr: people.hr || 0, manager: people.manager || 0, employee: people.employee || 0 },
     last90Days: {
-      delivered: deliveredRecent,
-      clientRated: clientRatedRecent,
+      delivered: recent.delivered,
+      clientRated: recent.client_rated,
       // The number that matters most: without client ratings there is nothing to compare.
-      clientRatingRate: deliveredRecent ? round(Math.min(1, clientRatedRecent / deliveredRecent), 3) : null,
+      clientRatingRate: recent.delivered ? round(Math.min(1, recent.client_rated / recent.delivered), 3) : null,
     },
-    gapCards: { open: openCards, reviewed: reviewedCards },
-    managers: managers
-      .map((m) => ({ id: m._id, name: m.name, active: m.active, ...summarise(pairs.filter((p) => sameId(p.manager, m._id))) }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    gapCards: { open: cards.open, reviewed: cards.reviewed },
+    managers: managers.map((m) => ({ id: m.id, name: m.name, active: m.active, ...summarise(pairs.filter((p) => p.manager === m.id)) })),
   };
 }
 
 // HR: one Gap Card with every rating behind it.
 async function gapCardDetail(viewer, cardId) {
-  const card = await GapCard.findOne({ _id: cardId, org: viewer.org })
-    .populate('manager', 'name email')
-    .populate('employee', 'name email')
-    .populate('review.by', 'name');
+  const card = rows.gapCard(await db.one(`${rows.GAP_CARD_WITH_NAMES} where g.id = $1 and g.org_id = $2`, [cardId, viewer.org]));
   if (!card) return null;
-  const pairs = await ratedPairs({ org: viewer.org, manager: card.manager._id });
-  const mine = pairs.filter((p) => sameId(p.employee, card.employee._id));
-  const rest = pairs.filter((p) => !sameId(p.employee, card.employee._id));
-  const tasks = await Task.find({ _id: { $in: mine.map((p) => p.task) } }).select('title project deliveredAt').populate('project', 'name client.company');
-  const [mRatings, cRatings] = await Promise.all([
-    ManagerRating.find({ task: { $in: mine.map((p) => p.task) } }).lean(),
-    ClientRating.find({ task: { $in: mine.map((p) => p.task) } }).lean(),
-  ]);
-  const mBy = new Map(mRatings.map((r) => [String(r.task), r]));
-  const cBy = new Map(cRatings.map((r) => [String(r.task), r]));
-  const ratings = tasks
-    .map((t) => {
-      const m = mBy.get(String(t._id));
-      const c = cBy.get(String(t._id));
-      return {
-        taskId: t._id,
-        title: t.title,
-        project: t.project?.name,
-        clientCompany: t.project?.client?.company || null,
-        ratedAt: c.createdAt,
-        managerScore: m.score,
-        managerComment: m.comment || null,
-        clientScore: c.score,
-        clientComment: c.comment || null,
-        clientName: c.clientName,
-        clientEmail: c.clientEmail,
-      };
-    })
-    .sort((a, b) => new Date(a.ratedAt) - new Date(b.ratedAt));
+  const managerId = card.manager._id;
+  const employeeId = card.employee._id;
+  const pairs = await ratedPairs({ org: viewer.org, manager: managerId });
+  const mine = pairs.filter((p) => p.employee === employeeId);
+  const rest = pairs.filter((p) => p.employee !== employeeId);
+  const ratings = (
+    await db.query(
+      `select t.id as task_id, t.title, p.name as project, p.client_company,
+              c.created_at as rated_at, m.score as manager_score, m.comment as manager_comment,
+              c.score as client_score, c.comment as client_comment, c.client_name, c.client_email
+       from client_ratings c
+       join manager_ratings m on m.task_id = c.task_id
+       join tasks t on t.id = c.task_id
+       join projects p on p.id = t.project_id
+       where c.org_id = $1 and c.manager_id = $2 and c.employee_id = $3
+       order by c.created_at`,
+      [viewer.org, managerId, employeeId]
+    )
+  ).map((r) => ({
+    taskId: r.task_id,
+    title: r.title,
+    project: r.project,
+    clientCompany: r.client_company || null,
+    ratedAt: r.rated_at,
+    managerScore: r.manager_score,
+    managerComment: r.manager_comment || null,
+    clientScore: r.client_score,
+    clientComment: r.client_comment || null,
+    clientName: r.client_name,
+    clientEmail: r.client_email,
+  }));
   return {
     card,
     current: { pair: summarise(mine), rest: summarise(rest), distinctClients: new Set(ratings.map((r) => r.clientEmail)).size },

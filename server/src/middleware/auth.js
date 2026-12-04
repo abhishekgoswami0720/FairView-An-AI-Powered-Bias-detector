@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const db = require('../db');
 const { required } = require('../config/env');
+const { ID_RE } = require('../utils/validate');
 
 // requireAuth: checks the login token on every request, then loads the person from the
 // database. Loading them each time means a deactivated person or a changed role takes
@@ -18,13 +19,13 @@ async function requireAuth(req, res, next) {
   } catch {
     return res.status(401).json({ error: 'Your login has expired or is invalid. Please log in again.' });
   }
-  const user = /^[a-f0-9]{24}$/i.test(String(payload.sub))
-    ? await User.findById(payload.sub).select('org role active name')
+  const user = ID_RE.test(String(payload.sub))
+    ? await db.one('select id, org_id, role, active, name from users where id = $1', [payload.sub])
     : null;
   if (!user || !user.active) {
     return res.status(401).json({ error: 'This account is not active. Please log in again.' });
   }
-  req.user = { id: String(user._id), org: String(user.org), role: user.role, name: user.name };
+  req.user = { id: user.id, org: user.org_id, role: user.role, name: user.name };
   return next();
 }
 

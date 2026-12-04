@@ -1,20 +1,35 @@
-// Each test file gets its own empty database inside the shared test replica set.
-const mongoose = require('mongoose');
+// Each test file gets its own empty database, with every migration applied, inside the
+// shared test PostgreSQL. Tests can also run SQL directly with sql() to check what was saved.
 const crypto = require('crypto');
+const { Client } = require('pg');
+const db = require('../../src/db');
+const { migrate } = require('../../src/db/migrate');
+
+let name;
+
+async function admin(sqlText) {
+  const client = new Client({ connectionString: process.env.PG_TEST_ADMIN_URL });
+  await client.connect();
+  try {
+    await client.query(sqlText);
+  } finally {
+    await client.end();
+  }
+}
 
 async function connect() {
-  const dbName = `fv_test_${crypto.randomBytes(4).toString('hex')}`;
-  // runtimeAdapters: the MongoDB driver normally loads 'os' with a dynamic import(), which
-  // Jest's sandbox does not support, and the connection then fails with a confusing
-  // "Missing required sub-document 'driver'" error. Handing it 'os' directly avoids that.
-  await mongoose.connect(process.env.MONGO_TEST_URI, { dbName, runtimeAdapters: { os: require('os') } });
-  // Build the unique indexes before any test relies on them.
-  for (const model of Object.values(mongoose.models)) await model.createIndexes();
+  name = `fv_test_${crypto.randomBytes(4).toString('hex')}`;
+  await admin(`create database ${name}`);
+  db.connect(process.env.PG_TEST_ADMIN_URL.replace(/\/[^/]+$/, `/${name}`), { ssl: 'off', max: 5 });
+  await migrate({ log: () => {} });
 }
 
 async function disconnect() {
-  await mongoose.connection.dropDatabase();
-  await mongoose.disconnect();
+  await db.close();
+  await admin(`drop database if exists ${name} with (force)`);
 }
 
-module.exports = { connect, disconnect };
+const sql = (text, params) => db.query(text, params);
+const sqlOne = (text, params) => db.one(text, params);
+
+module.exports = { connect, disconnect, sql, sqlOne };

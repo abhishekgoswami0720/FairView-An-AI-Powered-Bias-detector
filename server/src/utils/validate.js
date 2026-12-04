@@ -1,11 +1,11 @@
 // Small input checks. Every value from a request goes through one of these before it
-// reaches a database query, so a value like { "$gt": "" } can never become part of a filter.
+// reaches a database query, so only clean values of the right type are ever sent as parameters.
 const httpError = require('./httpError');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ID_RE = /^[a-f0-9]{24}$/i;
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// A MongoDB id, as text.
+// A database id (a UUID), as text.
 function id(value, field = 'id') {
   if (typeof value !== 'string' || !ID_RE.test(value)) throw httpError(400, `Invalid ${field}.`);
   return value;
@@ -49,4 +49,4 @@ function password(value) {
   return value;
 }
 
-module.exports = { id, text, email, stars, oneOf, password, EMAIL_RE };
+module.exports = { id, text, email, stars, oneOf, password, EMAIL_RE, ID_RE };

@@ -1,8 +1,6 @@
 const express = require('express');
-const mongoose = require('mongoose');
-const Project = require('../models/Project');
-const Task = require('../models/Task');
-const User = require('../models/User');
+const db = require('../db');
+const rows = require('../db/rows');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { auditBy } = require('../utils/audit');
 const httpError = require('../utils/httpError');
@@ -21,21 +19,25 @@ async function checkClient(raw) {
     email: v.email(raw?.email, 'Client email'),
     company: v.text(raw?.company, 'Client company', { max: 120 }),
   };
-  if (await User.exists({ email: client.email })) {
+  if (await db.one('select 1 from users where email = $1', [client.email])) {
     throw httpError(400, 'The client email belongs to a FairView user. Use the email of the person at the client who accepts the work.');
   }
   return client;
 }
 
+// Returns the projects row (snake_case) or a 404.
 async function loadProject(req, id) {
-  const project = await Project.findOne({ _id: v.id(id), org: req.user.org });
+  const project = await db.one('select * from projects where id = $1 and org_id = $2', [v.id(id), req.user.org]);
   if (!project) throw httpError(404, 'Project not found.');
   return project;
 }
 
 function canSee(req, project, employeeTaskExists) {
-  return req.user.role === 'hr' || sameId(project.manager, req.user.id) || employeeTaskExists;
+  return req.user.role === 'hr' || sameId(project.manager_id, req.user.id) || employeeTaskExists;
 }
+
+const withManagerName = (id) =>
+  db.one('select p.*, m.name as manager_name from projects p join users m on m.id = p.manager_id where p.id = $1', [id]);
 
 // POST /api/projects  (manager or HR) { name, description, client: { name, email, company }, managerId? }
 // A manager creates his own projects; HR must say which manager runs it.
@@ -44,58 +46,53 @@ router.post('/', requireRole('manager', 'hr'), async (req, res) => {
   let managerId = req.user.id;
   if (req.user.role === 'hr') {
     managerId = v.id(b.managerId, 'manager');
-    const manager = await User.findOne({ _id: managerId, org: req.user.org, role: 'manager', active: true });
+    const manager = await db.one(
+      `select 1 from users where id = $1 and org_id = $2 and role = 'manager' and active`,
+      [managerId, req.user.org]
+    );
     if (!manager) throw httpError(400, 'Please choose an active manager.');
   }
-  const project = await Project.create({
-    org: req.user.org,
-    name: v.text(b.name, 'Project name', { required: true, max: 200 }),
-    description: v.text(b.description, 'Description', { max: 5000 }),
-    manager: managerId,
-    client: await checkClient(b.client),
-  });
-  await auditBy(req, { action: 'project.create', entity: 'Project', entityId: project._id, detail: `Client ${project.client.email}` });
-  res.status(201).json(project);
+  const client = await checkClient(b.client);
+  const project = await db.one(
+    `insert into projects (org_id, name, description, manager_id, client_name, client_email, client_company)
+     values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+    [req.user.org, v.text(b.name, 'Project name', { required: true, max: 200 }),
+      v.text(b.description, 'Description', { max: 5000 }) || null, managerId, client.name, client.email, client.company || null]
+  );
+  await auditBy(req, { action: 'project.create', entity: 'Project', entityId: project.id, detail: `Client ${project.client_email}` });
+  res.status(201).json(rows.project(project));
 });
 
 // GET /api/projects  -> HR: all; manager: his own; employee: projects with a task of hers.
 router.get('/', async (req, res) => {
   const { org, id, role } = req.user;
-  const filter = { org };
-  if (role === 'manager') filter.manager = id;
-  if (role === 'employee') filter._id = { $in: await Task.distinct('project', { org, employee: id }) };
-  const projects = await Project.find(filter).populate('manager', 'name').sort({ status: 1, createdAt: -1 });
-
-  const counts = await Task.aggregate([
-    { $match: { org: new mongoose.Types.ObjectId(org), project: { $in: projects.map((p) => p._id) } } },
-    { $group: { _id: { project: '$project', status: '$status' }, n: { $sum: 1 } } },
-  ]);
-  const byProject = {};
-  for (const c of counts) {
-    const key = String(c._id.project);
-    byProject[key] = { ...(byProject[key] || {}), [c._id.status]: c.n };
-  }
-  res.json(
-    projects.map((p) => {
-      const json = p.toJSON();
-      // Only HR and the project's manager see the client's email address.
-      if (role === 'employee') delete json.client.email;
-      return { ...json, taskCounts: byProject[String(p._id)] || {} };
-    })
+  const list = await db.query(
+    `select p.*, m.name as manager_name,
+            coalesce((select jsonb_object_agg(status, n) from
+                      (select status, count(*) as n from tasks where project_id = p.id group by status) c), '{}') as task_counts
+     from projects p join users m on m.id = p.manager_id
+     where p.org_id = $1
+       and ($2 <> 'manager' or p.manager_id = $3)
+       and ($2 <> 'employee' or exists (select 1 from tasks t where t.project_id = p.id and t.employee_id = $3))
+     order by p.status, p.created_at desc`,
+    [org, role, id]
   );
+  // Only HR and the project's manager see the client's email address.
+  res.json(list.map((p) => ({ ...rows.project(p, { hideClientEmail: role === 'employee' }), taskCounts: p.task_counts })));
 });
 
 // GET /api/projects/:id  -> the project and its tasks (an employee sees only her own tasks).
 router.get('/:id', async (req, res) => {
   const project = await loadProject(req, req.params.id);
   const isEmployee = req.user.role === 'employee';
-  const taskFilter = { project: project._id, ...(isEmployee ? { employee: req.user.id } : {}) };
-  const tasks = await Task.find(taskFilter).populate('employee', 'name').populate('manager', 'name').sort({ createdAt: -1 });
-  // Check access before populating, while project.manager is still a plain id.
+  const tasks = (
+    await db.query(
+      `${rows.TASK_WITH_NAMES} where t.project_id = $1 and ($2::uuid is null or t.employee_id = $2) order by t.created_at desc`,
+      [project.id, isEmployee ? req.user.id : null]
+    )
+  ).map(rows.task);
   if (!canSee(req, project, isEmployee && tasks.length > 0)) throw httpError(403, 'You do not have access to this project.');
-  await project.populate('manager', 'name');
-  const json = project.toJSON();
-  if (isEmployee) delete json.client.email;
+  const json = rows.project(await withManagerName(project.id), { hideClientEmail: isEmployee });
   res.json({ project: json, tasks: await views.withRatings(tasks, req.user) });
 });
 
@@ -104,21 +101,23 @@ router.get('/:id', async (req, res) => {
 // Links that were already sent keep going to the old contact.
 router.patch('/:id/client', requireRole('hr'), async (req, res) => {
   const project = await loadProject(req, req.params.id);
-  const before = project.client.email;
-  project.client = await checkClient(req.body);
-  await project.save();
-  await auditBy(req, { action: 'project.client.change', entity: 'Project', entityId: project._id, detail: `${before} -> ${project.client.email}` });
-  res.json(project);
+  const client = await checkClient(req.body);
+  const updated = await db.one(
+    'update projects set client_name = $2, client_email = $3, client_company = $4 where id = $1 returning *',
+    [project.id, client.name, client.email, client.company || null]
+  );
+  await auditBy(req, { action: 'project.client.change', entity: 'Project', entityId: project.id, detail: `${project.client_email} -> ${client.email}` });
+  res.json(rows.project(updated));
 });
 
 // PATCH /api/projects/:id/status  (project's manager or HR) { status: 'active' | 'closed' }
 router.patch('/:id/status', requireRole('manager', 'hr'), async (req, res) => {
   const project = await loadProject(req, req.params.id);
-  if (req.user.role !== 'hr' && !sameId(project.manager, req.user.id)) throw httpError(403, 'This is not your project.');
-  project.status = v.oneOf(req.body?.status, ['active', 'closed'], 'Status');
-  await project.save();
-  await auditBy(req, { action: `project.${project.status}`, entity: 'Project', entityId: project._id });
-  res.json(project);
+  if (req.user.role !== 'hr' && !sameId(project.manager_id, req.user.id)) throw httpError(403, 'This is not your project.');
+  const status = v.oneOf(req.body?.status, ['active', 'closed'], 'Status');
+  const updated = await db.one('update projects set status = $2 where id = $1 returning *', [project.id, status]);
+  await auditBy(req, { action: `project.${status}`, entity: 'Project', entityId: project.id });
+  res.json(rows.project(updated));
 });
 
 module.exports = router;

@@ -1,6 +1,5 @@
 const express = require('express');
-const Organization = require('../models/Organization');
-const User = require('../models/User');
+const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const limits = require('../middleware/rateLimits');
 const accounts = require('../services/accounts');
@@ -20,8 +19,8 @@ router.post('/login', limits.login, async (req, res) => {
 
 // GET /api/auth/me  -> who am I?
 router.get('/me', requireAuth, async (req, res) => {
-  const [user, org] = await Promise.all([User.findById(req.user.id), Organization.findById(req.user.org).select('name')]);
-  res.json(accounts.publicUser(user, org.name));
+  const user = await db.one('select * from users where id = $1', [req.user.id]);
+  res.json(accounts.publicUser(user, await accounts.orgName(user.org_id)));
 });
 
 module.exports = router;

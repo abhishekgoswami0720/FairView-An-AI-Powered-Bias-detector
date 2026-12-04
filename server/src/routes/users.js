@@ -1,8 +1,9 @@
 const express = require('express');
-const User = require('../models/User');
-const { ROLES } = require('../models/User');
+const db = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const accounts = require('../services/accounts');
+
+const { ROLES } = accounts;
 const { auditBy } = require('../utils/audit');
 const httpError = require('../utils/httpError');
 const sameId = require('../utils/sameId');
@@ -38,18 +39,19 @@ router.post('/:id/resend-invite', requireRole('hr'), async (req, res) => {
 // GET /api/users?role=employee  -> people in my company.
 // HR also sees emails, status and whether the invite was accepted; others see names and roles only.
 router.get('/', async (req, res) => {
-  const filter = { org: req.user.org };
-  if (req.query.role) filter.role = v.oneOf(req.query.role, ROLES, 'Role');
+  const role = req.query.role ? v.oneOf(req.query.role, ROLES, 'Role') : null;
   const isHr = req.user.role === 'hr';
-  if (!isHr) filter.active = true;
-  const users = await User.find(filter)
-    .select(isHr ? 'name email role active createdAt +passwordHash' : 'name role')
-    .sort({ name: 1 });
+  const users = await db.query(
+    `select id, name, email, role, active, created_at, password_hash is not null as joined from users
+     where org_id = $1 and ($2::text is null or role = $2) and ($3 or active)
+     order by name`,
+    [req.user.org, role, isHr]
+  );
   res.json(
     users.map((u) =>
       isHr
-        ? { id: u._id, name: u.name, email: u.email, role: u.role, active: u.active, joined: Boolean(u.passwordHash), createdAt: u.createdAt }
-        : { id: u._id, name: u.name, role: u.role }
+        ? { id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, joined: u.joined, createdAt: u.created_at }
+        : { id: u.id, name: u.name, role: u.role }
     )
   );
 });
@@ -59,24 +61,24 @@ router.get('/', async (req, res) => {
 router.patch('/:id', requireRole('hr'), async (req, res) => {
   const id = v.id(req.params.id);
   const b = req.body || {};
-  const user = await User.findOne({ _id: id, org: req.user.org });
+  const user = await db.one('select * from users where id = $1 and org_id = $2', [id, req.user.org]);
   if (!user) throw httpError(404, 'Person not found.');
   const changes = [];
+  let { active, role } = user;
   if (b.active !== undefined) {
     if (typeof b.active !== 'boolean') throw httpError(400, 'active must be true or false.');
-    if (sameId(user._id, req.user.id) && b.active === false) throw httpError(409, 'You cannot deactivate your own account.');
+    if (sameId(user.id, req.user.id) && b.active === false) throw httpError(409, 'You cannot deactivate your own account.');
     if (user.active !== b.active) changes.push(b.active ? 'reactivated' : 'deactivated');
-    user.active = b.active;
+    active = b.active;
   }
   if (b.role !== undefined) {
-    const role = v.oneOf(b.role, ROLES, 'Role');
-    if (sameId(user._id, req.user.id) && role !== 'hr') throw httpError(409, 'You cannot remove your own HR role.');
+    role = v.oneOf(b.role, ROLES, 'Role');
+    if (sameId(user.id, req.user.id) && role !== 'hr') throw httpError(409, 'You cannot remove your own HR role.');
     if (user.role !== role) changes.push(`role ${user.role} -> ${role}`);
-    user.role = role;
   }
-  await user.save();
-  if (changes.length) await auditBy(req, { action: 'user.update', entity: 'User', entityId: user._id, detail: changes.join(', ') });
-  res.json({ id: user._id, name: user.name, email: user.email, role: user.role, active: user.active });
+  const updated = await db.one('update users set active = $2, role = $3 where id = $1 returning *', [user.id, active, role]);
+  if (changes.length) await auditBy(req, { action: 'user.update', entity: 'User', entityId: user.id, detail: changes.join(', ') });
+  res.json({ id: updated.id, name: updated.name, email: updated.email, role: updated.role, active: updated.active });
 });
 
 module.exports = router;

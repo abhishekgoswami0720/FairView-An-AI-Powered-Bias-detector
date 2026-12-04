@@ -4,7 +4,7 @@ Express API for FairView: companies and people, projects and work, the blind man
 
 ## Setup
 
-Requires Node.js 20+ and MongoDB **running as a replica set** (ratings are saved in transactions). MongoDB Atlas, including the free tier, always is one.
+Requires Node.js 20+ (22 recommended) and a PostgreSQL database. FairView uses **Supabase** (hosted PostgreSQL); any PostgreSQL 15+ works.
 
 ```bash
 cd server
@@ -14,28 +14,26 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 Fill in `.env` (each setting is explained in `.env.example`). The two you must set:
 
-- `MONGODB_URI`: your Atlas connection string, on one line, ending in `/fairview`
+- `DATABASE_URL`: in the Supabase dashboard, open your project, press **Connect**, choose **Session pooler**, copy the URI and put your database password in place of `[YOUR-PASSWORD]`. (Use the Session pooler, not "Direct connection": the direct one needs IPv6, which many home and college networks don't have.) Forgot the password? **Project Settings → Database → Reset database password**.
 - `JWT_SECRET`: a long random string: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
 
 ```bash
-npm run seed -- --reset     # demo company (WIPES the database in MONGODB_URI first)
+npm run migrate             # creates the tables (the server also does this when it starts)
+npm run seed                # adds the demo company, if it isn't there yet
 npm run dev                 # API at http://localhost:5000, health check at /api/health
 ```
 
-`npm run seed` without `--reset` adds the demo company only if it isn't there yet.
+`npm run seed -- --reset` **deletes every FairView table and its data** first, then rebuilds them and adds the demo company. (Ratings can't be deleted row by row, by design, so a reset drops the tables.)
 
-**No database at all?** `npm run demo` starts a temporary MongoDB inside the server, adds the demo company and starts the API on port 5000. It ignores `MONGODB_URI`, needs nothing in `.env`, and deletes everything when you stop it (Ctrl+C). The first run downloads MongoDB (about 100 MB). Handy for demos and when Atlas can't be reached.
+**No database at all?** `npm run demo` starts a throw-away PostgreSQL on your computer, creates the tables, adds the demo company and starts the API on port 5000. It ignores `DATABASE_URL`, needs nothing in `.env`, and deletes everything when you stop it (Ctrl+C). PostgreSQL comes inside the `embedded-postgres` npm package, so there is nothing to install. Handy for demos and when you're offline.
 
-### Local MongoDB
+### Database
 
-A plain local install is not a replica set, and the server will say so and stop. To make it one:
-
-```bash
-mongod --replSet rs0 --dbpath <some folder>
-mongosh --eval "rs.initiate()"
-```
-
-Then use `MONGODB_URI=mongodb://127.0.0.1:27017/fairview?replicaSet=rs0`.
+- **Schema:** `db/migrations/*.sql`, applied in name order by `npm run migrate` and at server start, each once (recorded in `schema_migrations`). To change the schema, add a new numbered file; never edit one that has run.
+- **Code:** `src/db/index.js` has `query()`, `one()` and `tx()` (a transaction). Every value is passed as a `$1` parameter. `src/db/rows.js` turns rows into the API's JSON.
+- **Supabase security:** Supabase publishes the `public` schema through its Data API. FairView doesn't use that API, so every table has row level security on with no policies, and the API roles have no rights: only the server (which connects as the table owner) can read or write.
+- **SSL:** on by default for any non-local database. Set `DATABASE_SSL=verify` and `DATABASE_CA=<path>` (Supabase: **Project Settings → Database → SSL**, download the certificate) to also check the server's certificate.
+- **Free plan:** Supabase pauses a free project after a week without use. Restore it from the dashboard if the API can't connect.
 
 ### Email
 
@@ -53,7 +51,7 @@ To send real email, set `SMTP_URL` to any SMTP service, for example Gmail with a
 npm test
 ```
 
-146 tests. They start a throw-away MongoDB replica set in memory, so you need no database of your own. The first run downloads MongoDB (about 100 MB). They cover sign-up, login and invites, the full work loop, the rating links (typos, two clicks at once, expiry, resend), who can see what, company isolation, the lock through the API and the database, and Gap Cards with a fake ML service.
+125 tests. They start a throw-away PostgreSQL on your computer (the same one as `npm run demo`) and give each test file its own empty database, so you need no database of your own. They cover sign-up, login and invites, the full work loop, the rating links (typos, two clicks at once, expiry, resend), who can see what, company isolation, the lock through the API and inside the database, and Gap Cards with a fake ML service.
 
 `requests.http` walks the whole loop by hand with the VS Code REST Client extension.
 
@@ -98,30 +96,32 @@ All routes start with `/api`. "Public" routes need no login; all others need `Au
 Ratings are protected twice:
 
 1. **API:** edit and delete routes always answer 403 and write a "blocked" line to the audit log.
-2. **Model:** `src/models/lockRecord.js` is a Mongoose plugin that refuses every update and delete on `ClientRating`, `ManagerRating` and `AuditLog` before the query reaches MongoDB.
+2. **Database:** triggers on `client_ratings`, `manager_ratings` and `audit_log` refuse every UPDATE, DELETE and TRUNCATE (error FV001), whoever sends it: our code, a script, or SQL typed into the Supabase dashboard. Other triggers refuse changes to fields that must never change, such as a task's employee or a project's manager (error FV002).
 
-The lock is enforced by FairView's code. Someone with direct admin access to the database could still change data; database permissions or tamper-evident hashing would be needed to stop that.
+The table owner can still drop a trigger or a whole table. Only tamper-evident hashing or an outside copy would catch that.
 
 ## Folder structure
 
 ```
 src/
-  index.js        start: settings, database, listen
+  index.js        start: settings, database, migrations, listen
   app.js          the Express app: middleware and routes in order
-  config/         settings (.env) and the database connection
-  models/         Organization, User, Project, Task, ManagerRating, ClientRating,
-                  RatingLink, GapCard, AuditLog, and the lockRecord plugin
+  config/         settings (.env)
+  db/             connection and transactions (index.js), rows -> JSON (rows.js),
+                  migrations runner (migrate.js), throw-away local PostgreSQL (local.js)
   middleware/     login and role checks, rate limits, edit blocker, error handler
   routes/         one file per group of routes
   services/       workflow (rate, deliver, client rating), accounts, links, emails,
                   analysis (ML service and Gap Cards), views (who sees what)
   utils/          audit log, errors, id compare, input checks
-  scripts/        seed (demo company), reminders
+  scripts/        seed (demo company), demo, reminders
+db/
+  migrations/     the schema as SQL: tables, rules, the lock triggers
 tests/
-  setup/          in-memory MongoDB for the test run
-  helpers/        test database and a fake company
+  setup/          throw-away PostgreSQL for the test run
+  helpers/        one database per test file, and a fake company
   unit/           no database
-  integration/    the real API against the test database
+  integration/    the real API and SQL against the test database
 ```
 
 How a request moves through these files: [../flow.md](../flow.md). Why the code is built this way: [../Decision.md](../Decision.md).

@@ -22,6 +22,9 @@ module.exports = {
   isProduction,
   isTest: process.env.NODE_ENV === 'test',
   port: Number(process.env.PORT) || 5000,
+  // PostgreSQL (Supabase). See "Database" in server/README.md.
+  databaseUrl: process.env.DATABASE_URL || '',
+  databaseSsl: { ssl: process.env.DATABASE_SSL || '', ca: process.env.DATABASE_CA || '' },
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   // Websites allowed to call the API from a browser (the React app).
   corsOrigins: list('CORS_ORIGIN', 'http://localhost:5173'),
@@ -51,7 +54,7 @@ module.exports = {
   analysis: {
     minPair: 10,     // rated pieces of work needed for one manager-employee pair
     minRest: 10,     // rated pieces of work the manager gave his OTHER employees
-    threshold: 2.5,  // |z| at or above this raises a Gap Card (chosen from ml/reports/evaluation.md)
+    threshold: 2.5,  // |z| at or above this raises a Gap Card (checked in ml/reports/evaluation.md)
     reflagAfter: 5,  // new ratings needed before a reviewed pair can be flagged again
   },
 };

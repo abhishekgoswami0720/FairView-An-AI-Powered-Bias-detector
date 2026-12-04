@@ -3,27 +3,33 @@
 // over-rates one, so the gap analysis has real patterns to find.
 //
 //   npm run seed             add the demo company (stops if it already exists)
-//   npm run seed -- --reset  WIPE THE WHOLE DATABASE first, then add the demo company
+//   npm run seed -- --reset  DELETE ALL FAIRVIEW TABLES first, then add the demo company
 //   npm run demo             no database needed: see demo.js
 //
 // All demo passwords are "password123". Use this only on a local or test database.
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const mongoose = require('mongoose');
-const { required, mlUrl } = require('../config/env');
-const connectDB = require('../config/db');
-const Organization = require('../models/Organization');
-const User = require('../models/User');
-const Project = require('../models/Project');
-const Task = require('../models/Task');
-const ManagerRating = require('../models/ManagerRating');
-const ClientRating = require('../models/ClientRating');
-const RatingLink = require('../models/RatingLink');
-const GapCard = require('../models/GapCard');
-const AuditLog = require('../models/AuditLog');
+const { mlUrl, databaseUrl, databaseSsl } = require('../config/env');
+const db = require('../db');
+const { migrate } = require('../db/migrate');
 const links = require('../services/links');
 const analysis = require('../services/analysis');
 
-const MODELS = [Organization, User, Project, Task, ManagerRating, ClientRating, RatingLink, GapCard, AuditLog];
+const TABLES = ['audit_log', 'gap_cards', 'client_ratings', 'rating_links', 'manager_ratings', 'tasks', 'projects', 'users', 'organizations', 'schema_migrations'];
+const newId = () => crypto.randomUUID();
+
+// Inserts many rows in one statement. `list` is an array of objects with the same keys (column names).
+async function insertMany(table, list) {
+  if (!list.length) return;
+  const cols = Object.keys(list[0]);
+  for (let i = 0; i < list.length; i += 500) {
+    const chunk = list.slice(i, i + 500);
+    const params = [];
+    const values = chunk.map((row) => `(${cols.map((c) => { params.push(row[c] ?? null); return `$${params.length}`; }).join(', ')})`);
+    await db.query(`insert into ${table} (${cols.join(', ')}) values ${values.join(', ')}`, params);
+  }
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.now();
 const daysAgo = (d) => new Date(now - d * DAY);
@@ -97,41 +103,40 @@ const MANAGER_COMMENTS = {
 };
 const commentFor = (bank, score) => (rand() < 0.55 ? pick(score >= 4 ? bank.high : score === 3 ? bank.mid : bank.low) : undefined);
 
-// Fills the database that mongoose is already connected to. Used by this script and by demo.js.
+// Fills the database that db is already connected to. Used by this script and by demo.js.
 async function seedDemo({ reset = false } = {}) {
   if (reset) {
-    console.log(`Wiping database "${mongoose.connection.name}"...`);
-    await mongoose.connection.dropDatabase();
+    // Dropping the tables is the only way to remove locked rows; the migration then rebuilds them.
+    console.log('Deleting all FairView tables...');
+    await db.query(`drop table if exists ${TABLES.join(', ')} cascade`);
+    await migrate();
   }
-  await Promise.all(MODELS.map((m) => m.createIndexes()));
 
-  if (await User.exists({ email: PEOPLE.hr.email })) {
-    console.log('The demo company already exists. Run "npm run seed -- --reset" to wipe the database and start again.');
+  if (await db.one('select 1 from users where email = $1', [PEOPLE.hr.email])) {
+    console.log('The demo company already exists. Run "npm run seed -- --reset" to delete all FairView data and start again.');
     return;
   }
 
   const passwordHash = await bcrypt.hash('password123', 10);
-  const org = await Organization.create({ name: 'Bluepeak Digital' });
-  const hr = await User.create({ org: org._id, role: 'hr', passwordHash, ...PEOPLE.hr });
-  const managers = {};
-  for (const m of PEOPLE.managers) {
-    managers[m.key] = await User.create({ org: org._id, role: 'manager', passwordHash, name: m.name, email: m.email });
-  }
-  const employees = {};
-  for (const e of PEOPLE.employees) {
-    employees[e.key] = await User.create({ org: org._id, role: 'employee', passwordHash, name: e.name, email: `${e.key}@fairview.test` });
-  }
+  const org = { id: newId(), name: 'Bluepeak Digital' };
+  await insertMany('organizations', [org]);
+  const person = (role, name, email, extra = {}) => ({ id: newId(), org_id: org.id, role, name, email, password_hash: passwordHash, invite_nonce: null, invite_expires_at: null, ...extra });
+  const hr = person('hr', PEOPLE.hr.name, PEOPLE.hr.email);
+  const managers = Object.fromEntries(PEOPLE.managers.map((m) => [m.key, person('manager', m.name, m.email)]));
+  const employees = Object.fromEntries(PEOPLE.employees.map((e) => [e.key, person('employee', e.name, `${e.key}@fairview.test`)]));
   // Someone HR has invited who has not joined yet.
-  await User.create({ org: org._id, role: 'employee', name: 'Rohan Das', email: 'rohan@fairview.test', inviteNonce: 'demo-not-joined', inviteExpiresAt: new Date(now + 5 * DAY) });
+  const rohan = person('employee', 'Rohan Das', 'rohan@fairview.test', { password_hash: null, invite_nonce: 'demo-not-joined', invite_expires_at: new Date(now + 5 * DAY) });
+  await insertMany('users', [hr, ...Object.values(managers), ...Object.values(employees), rohan]);
 
-  const projects = [];
-  for (const p of PROJECTS) {
-    projects.push({
-      ...p,
-      doc: await Project.create({ org: org._id, name: p.name, description: p.description, manager: managers[p.manager]._id, client: p.client, createdAt: daysAgo(200) }),
-      used: 0,
-    });
-  }
+  const projects = PROJECTS.map((p) => ({
+    ...p,
+    row: {
+      id: newId(), org_id: org.id, name: p.name, description: p.description, manager_id: managers[p.manager].id,
+      client_name: p.client.name, client_email: p.client.email, client_company: p.client.company, created_at: daysAgo(200),
+    },
+    used: 0,
+  }));
+  await insertMany('projects', projects.map((p) => p.row));
   const nextTitle = (project) => {
     const title = project.titles[project.used % project.titles.length];
     const round = Math.floor(project.used / project.titles.length);
@@ -144,6 +149,8 @@ async function seedDemo({ reset = false } = {}) {
   const clientRatings = [];
   const ratingLinks = [];
   const pendingLinks = [];
+  const TASK = { submission: null, submitted_at: null, delivered_at: null, rating_window_ends_at: null };
+  const LINK = { used_at: null };
 
   for (const e of PEOPLE.employees) {
     const employee = employees[e.key];
@@ -157,53 +164,53 @@ async function seedDemo({ reset = false } = {}) {
       const day = 175 - Math.floor((i * 165) / e.pieces) - Math.floor(rand() * 5);
       const clientScore = stars(e.quality + project.clientHarshness + normal(0.55));
       const managerScore = stars(e.quality + managerInfo.harshness + e.bias + normal(0.55));
-      const taskId = new mongoose.Types.ObjectId();
-      const linkId = new mongoose.Types.ObjectId();
-      const base = { org: org._id, task: taskId, project: project.doc._id, manager: manager._id, employee: employee._id };
+      const taskId = newId();
+      const linkId = newId();
+      const base = { org_id: org.id, task_id: taskId, project_id: project.row.id, manager_id: manager.id, employee_id: employee.id };
       tasks.push({
-        _id: taskId, org: org._id, project: project.doc._id, manager: manager._id, employee: employee._id,
-        title: nextTitle(project), status: 'delivered', submission: `https://git.bluepeak.example/${project.doc._id}/pr/${100 + tasks.length}`,
-        createdAt: daysAgo(day + 9), updatedAt: daysAgo(day + 1), submittedAt: daysAgo(day + 3), deliveredAt: daysAgo(day + 1), ratingWindowEndsAt: daysAgo(day - 13),
+        ...TASK, id: taskId, org_id: org.id, project_id: project.row.id, manager_id: manager.id, employee_id: employee.id,
+        title: nextTitle(project), status: 'delivered', submission: `https://git.bluepeak.example/${project.row.id.slice(0, 8)}/pr/${100 + tasks.length}`,
+        created_at: daysAgo(day + 9), updated_at: daysAgo(day + 1), submitted_at: daysAgo(day + 3), delivered_at: daysAgo(day + 1), rating_window_ends_at: daysAgo(day - 13),
       });
-      managerRatings.push({ ...base, score: managerScore, comment: commentFor(MANAGER_COMMENTS, managerScore), createdAt: daysAgo(day + 2) });
-      ratingLinks.push({ _id: linkId, org: org._id, task: taskId, project: project.doc._id, clientName: project.client.name, clientEmail: project.client.email, expiresAt: daysAgo(day - 13), sentAt: daysAgo(day + 1), usedAt: daysAgo(day), createdAt: daysAgo(day + 1), updatedAt: daysAgo(day) });
-      clientRatings.push({ _id: new mongoose.Types.ObjectId(), ...base, score: clientScore, comment: commentFor(CLIENT_COMMENTS, clientScore), clientName: project.client.name, clientEmail: project.client.email, link: linkId, createdAt: daysAgo(day) });
+      managerRatings.push({ ...base, score: managerScore, comment: commentFor(MANAGER_COMMENTS, managerScore), created_at: daysAgo(day + 2) });
+      ratingLinks.push({ ...LINK, id: linkId, org_id: org.id, task_id: taskId, project_id: project.row.id, client_name: project.client.name, client_email: project.client.email, expires_at: daysAgo(day - 13), sent_at: daysAgo(day + 1), used_at: daysAgo(day), created_at: daysAgo(day + 1), updated_at: daysAgo(day) });
+      clientRatings.push({ id: newId(), ...base, score: clientScore, comment: commentFor(CLIENT_COMMENTS, clientScore), client_name: project.client.name, client_email: project.client.email, link_id: linkId, created_at: daysAgo(day) });
     }
 
     // Work in other states, so every screen has something to act on.
     const project = myProjects[0];
     const open = (status, extra = {}) => tasks.push({
-      _id: new mongoose.Types.ObjectId(), org: org._id, project: project.doc._id, manager: manager._id, employee: employee._id,
-      title: nextTitle(project), status, createdAt: daysAgo(6), updatedAt: daysAgo(2), ...extra,
+      ...TASK, id: newId(), org_id: org.id, project_id: project.row.id, manager_id: manager.id, employee_id: employee.id,
+      title: nextTitle(project), status, created_at: daysAgo(6), updated_at: daysAgo(2), ...extra,
     });
     open('assigned');
     if (['priya', 'aman', 'dev', 'arjun'].includes(e.key)) open('in_progress');
-    if (['priya', 'kabir', 'meera'].includes(e.key)) open('submitted', { submission: 'https://git.bluepeak.example/pr/review-me', submittedAt: daysAgo(1) });
+    if (['priya', 'kabir', 'meera'].includes(e.key)) open('submitted', { submission: 'https://git.bluepeak.example/pr/review-me', submitted_at: daysAgo(1) });
     if (['priya', 'isha', 'dev'].includes(e.key)) {
       // Delivered and rated by the manager, waiting for the client.
-      const taskId = new mongoose.Types.ObjectId();
-      const linkId = new mongoose.Types.ObjectId();
+      const taskId = newId();
+      const linkId = newId();
       const expiresAt = new Date(now + 12 * DAY);
       tasks.push({
-        _id: taskId, org: org._id, project: project.doc._id, manager: manager._id, employee: employee._id,
+        ...TASK, id: taskId, org_id: org.id, project_id: project.row.id, manager_id: manager.id, employee_id: employee.id,
         title: nextTitle(project), status: 'delivered', submission: 'https://git.bluepeak.example/pr/awaiting-client',
-        createdAt: daysAgo(8), updatedAt: daysAgo(2), submittedAt: daysAgo(3), deliveredAt: daysAgo(2), ratingWindowEndsAt: expiresAt,
+        created_at: daysAgo(8), updated_at: daysAgo(2), submitted_at: daysAgo(3), delivered_at: daysAgo(2), rating_window_ends_at: expiresAt,
       });
       const score = stars(e.quality + managerInfo.harshness + e.bias + normal(0.4));
-      managerRatings.push({ org: org._id, task: taskId, project: project.doc._id, manager: manager._id, employee: employee._id, score, createdAt: daysAgo(2) });
-      ratingLinks.push({ _id: linkId, org: org._id, task: taskId, project: project.doc._id, clientName: project.client.name, clientEmail: project.client.email, expiresAt, sentAt: daysAgo(2), createdAt: daysAgo(2), updatedAt: daysAgo(2) });
+      managerRatings.push({ org_id: org.id, task_id: taskId, project_id: project.row.id, manager_id: manager.id, employee_id: employee.id, score, comment: null, created_at: daysAgo(2) });
+      ratingLinks.push({ ...LINK, id: linkId, org_id: org.id, task_id: taskId, project_id: project.row.id, client_name: project.client.name, client_email: project.client.email, expires_at: expiresAt, sent_at: daysAgo(2), created_at: daysAgo(2), updated_at: daysAgo(2) });
       pendingLinks.push({ employee: e.name, url: links.ratingUrl(linkId) });
     }
   }
 
-  // Saved with timestamps: false so the dates above are kept as they are.
-  await Task.insertMany(tasks, { timestamps: false });
-  await ManagerRating.insertMany(managerRatings, { timestamps: false });
-  await RatingLink.insertMany(ratingLinks, { timestamps: false });
-  await ClientRating.insertMany(clientRatings, { timestamps: false });
-  await AuditLog.insertMany([
-    { org: org._id, actor: hr._id, action: 'org.create', entity: 'Organization', entityId: String(org._id), outcome: 'allowed', detail: 'Demo company created by the seed script' },
-    { org: org._id, actor: managers.rahul._id, action: 'ClientRating.patch', entity: 'ClientRating', entityId: String(clientRatings[0]._id), outcome: 'blocked', detail: 'Tried to PATCH a locked ClientRating' },
+  // Dates are given explicitly, so the history looks real.
+  await insertMany('tasks', tasks);
+  await insertMany('manager_ratings', managerRatings);
+  await insertMany('rating_links', ratingLinks);
+  await insertMany('client_ratings', clientRatings);
+  await insertMany('audit_log', [
+    { org_id: org.id, actor_id: hr.id, action: 'org.create', entity: 'Organization', entity_id: org.id, outcome: 'allowed', detail: 'Demo company created by the seed script' },
+    { org_id: org.id, actor_id: managers.rahul.id, action: 'ClientRating.patch', entity: 'ClientRating', entity_id: clientRatings[0].id, outcome: 'blocked', detail: 'Tried to PATCH a locked ClientRating' },
   ]);
 
   console.log(`\nCreated "${org.name}": ${Object.keys(employees).length} employees, ${tasks.length} pieces of work, ${clientRatings.length} rated by both sides.`);
@@ -215,7 +222,7 @@ async function seedDemo({ reset = false } = {}) {
   for (const l of pendingLinks) console.log(`  ${l.employee.padEnd(13)} ${l.url}`);
 
   if (mlUrl) {
-    const result = await analysis.runAnalysis(org._id);
+    const result = await analysis.runAnalysis(org.id);
     console.log(`\nGap analysis: ${result.status}${result.status === 'ok' ? `, ${result.cardsCreated} Gap Card(s) raised` : result.error ? ` (${result.error})` : ''}`);
   } else {
     console.log('\nML_URL is not set, so no gap analysis was run. Start the ML service, set ML_URL, and press "Run analysis" on the HR overview.');
@@ -223,7 +230,8 @@ async function seedDemo({ reset = false } = {}) {
 }
 
 async function main() {
-  await connectDB(required('MONGODB_URI'));
+  db.connect(databaseUrl, databaseSsl);
+  await migrate();
   await seedDemo({ reset: process.argv.includes('--reset') });
 }
 
@@ -234,7 +242,7 @@ if (require.main === module) {
       console.error(err.message);
       process.exitCode = 1;
     })
-    .finally(() => mongoose.disconnect());
+    .finally(() => db.close());
 }
 
 module.exports = { seedDemo };

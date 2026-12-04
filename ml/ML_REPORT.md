@@ -8,7 +8,7 @@ How the gap analysis works, from the data to the app, in eight parts. Every numb
 
 ## 1. Dataset and its source
 
-- **What the app analyses:** one record per piece of work rated by both sides: `(manager, employee, manager's rating, client's rating)`. In the app these come from MongoDB.
+- **What the app analyses:** one record per piece of work rated by both sides: `(manager, employee, manager's rating, client's rating)`. In the app these come from the PostgreSQL database (Supabase).
 - **What the method is built and tested on:** real scores from the **International Skating Union (ISU)**, 17 international figure skating competitions (Grand Prix events and Finals 2016-2017, and the 2017 European, Four Continents and World Championships). Published by the ISU as PDFs, extracted to CSV by **BuzzFeed News**, licence **CC BY 4.0**. Raw files: [`data/raw/`](data/raw/). Full description and columns: [`data/README.md`](data/README.md).
 - **Size:** 136,861 element grades from 214 judges (43 countries) for 319 skaters (49 countries), in 1,726 performances. Built into [`data/pieces.csv`](data/pieces.csv) (15,526 judge × performance rows) and [`data/pairs.csv`](data/pairs.csv) (7,595 judge-skater pairs) by [`research/dataset.py`](research/dataset.py).
 - **Why this data:** companies don't publish appraisals, and no public dataset has a manager's and a client's rating of the same work. Skating has the same structure with real people:

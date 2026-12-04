@@ -121,11 +121,11 @@ flowchart LR
 
 ## Built so nobody can quietly bend a rating
 
-- **Ratings are write-once.** Every update or delete on a rating is refused by the data model, for HR too, and every attempt is written to the audit log. *(Decision.md D-12 to D-16)*
+- **Ratings are write-once.** The API refuses every edit or delete of a rating, for HR too, and writes each attempt to the audit log. PostgreSQL triggers refuse them as well, even SQL typed straight into the Supabase dashboard. *(Decision.md D-12, D-16, D-73)*
 - **The manager rates first.** He rates before the client has seen the work, and can't deliver without rating. So he can't adjust his rating after seeing the client's. *(D-37)*
 - **The engineer sees both ratings only when both are in**, so she can't ask a client for a better score after seeing a low one. *(D-45)*
 - **Client links are signed and work once.** At most 3 links per piece of work; sending a new one cancels the old one. *(D-42)*
-- **Multi-step writes are all-or-nothing** (MongoDB transactions), and each company only ever sees its own data. *(D-39, D-41)*
+- **Multi-step writes are all-or-nothing** (PostgreSQL transactions), and each company only ever sees its own data. *(D-72, D-41)*
 - **Rate limits, login timing guard and security headers** on the API. *(D-43)*
 
 Every choice, what it replaced and what we gave up for it is in [Decision.md](Decision.md). How a request moves through the code, file by file, is in [flow.md](flow.md).
@@ -161,7 +161,7 @@ Asking clients is not new. Comparing the client's rating with the manager's, on 
 
 ## Try it in three terminals
 
-You need **Node.js 22** (20 or newer works) and **Python 3.10+**. No database setup: `npm run demo` starts a temporary MongoDB inside the API, with a demo company already in it. The first run downloads MongoDB (about 100 MB), and everything is deleted when you stop it.
+You need **Node.js 22** (20 or newer works) and **Python 3.10+**. No database setup: `npm run demo` starts a throw-away PostgreSQL on your computer, with a demo company already in it. The first run downloads MongoDB (about 100 MB), and everything is deleted when you stop it.
 
 ```bash
 # Terminal 1: the ML service
@@ -195,14 +195,15 @@ Log in with the password `password123`:
 The demo company, Bluepeak Digital, has two planted biases. The analysis raises exactly those two Gap Cards.
 
 <details>
-<summary><b>Using a real database (MongoDB Atlas)</b></summary>
+<summary><b>Using a real database (Supabase)</b></summary>
 
 <br>
 
-Put your Atlas address in `MONGODB_URI` in `server/.env` (it must be a replica set; Atlas always is), then run these instead of `npm run demo`:
+In the Supabase dashboard, open your project, press **Connect**, choose **Session pooler** and copy the URI. Put it in `DATABASE_URL` in `server/.env`, with your database password in place of `[YOUR-PASSWORD]`. Then run these instead of `npm run demo`:
 
 ```bash
-npm run seed -- --reset    # creates the demo company; WIPES the database in MONGODB_URI
+npm run migrate            # creates the tables
+npm run seed               # adds the demo company
 npm run dev
 ```
 
@@ -217,7 +218,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 <br>
 
 ```bash
-cd server && npm test                                               # 146 tests, real in-memory MongoDB
+cd server && npm test                                               # 125 tests, throw-away real PostgreSQL
 cd ml && pip install -r requirements-dev.txt && python -m pytest    # 22 tests
 cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
 ```
@@ -229,9 +230,9 @@ All of them run on every push ([CI](.github/workflows/ci.yml)).
 
 ```mermaid
 flowchart LR
-    W["Web app<br/>React 19, Vite, Tailwind, Recharts"] -- "/api" --> S["API<br/>Node, Express 5, Mongoose"]
+    W["Web app<br/>React 19, Vite, Tailwind, Recharts"] -- "/api" --> S["API<br/>Node, Express 5, pg"]
     P["Client's rating page<br/>phone, no login"] -- "/api/public" --> S
-    S --> D[("MongoDB<br/>replica set")]
+    S --> D[("PostgreSQL<br/>on Supabase")]
     S -- "x-api-key" --> ML["ML service<br/>FastAPI: z-score,<br/>Isolation Forest"]
     S --> E["Email<br/>SMTP, or dev outbox"]
 

@@ -6,9 +6,9 @@ describe('Input checks', () => {
     expect(() => v.stars(x)).toThrow('Choose 1 to 5 stars.');
   });
 
-  test('id accepts only 24 hex characters', () => {
-    expect(v.id('64d000000000000000000001')).toBe('64d000000000000000000001');
-    for (const bad of [{ $ne: null }, 'abc', 123, '64d00000000000000000000z']) expect(() => v.id(bad)).toThrow();
+  test('id accepts only a UUID', () => {
+    expect(v.id('0f8fad5b-d9cb-469f-a165-70867728950e')).toBe('0f8fad5b-d9cb-469f-a165-70867728950e');
+    for (const bad of [{ $ne: null }, 'abc', 123, '0f8fad5b-d9cb-469f-a165-70867728950z', "1' or '1'='1", '64d000000000000000000001']) expect(() => v.id(bad)).toThrow();
   });
 
   test('text trims, enforces the limit and refuses objects', () => {

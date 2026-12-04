@@ -17,7 +17,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | ID | Decision | Status |
 | --- | --- | --- |
 | D-01 | Node.js + Express 5 for the API | Done |
-| D-02 | MongoDB with Mongoose | Done |
+| D-02 | MongoDB with Mongoose | Replaced by D-72 |
 | D-03 | JWT login tokens, not sessions | Done (trade-off fixed by D-40) |
 | D-04 | bcryptjs for password hashing | Done |
 | D-05 | Settings in `.env`, loaded by dotenv | Done |
@@ -28,9 +28,9 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-10 | One error handler and an `httpError` helper | Done |
 | D-11 | `sameId` helper to compare ids | Done |
 | D-12 | Ratings and the audit log are write-once | Done |
-| D-13 | The lock lives in two layers: API and model | Done |
-| D-14 | `lockRecord` blocks every update and delete operation | Done |
-| D-15 | Lock check also runs at `validate`, not only `save` | Done |
+| D-13 | The lock lives in two layers: API and model | Replaced by D-73 |
+| D-14 | `lockRecord` blocks every update and delete operation | Replaced by D-73 |
+| D-15 | Lock check also runs at `validate`, not only `save` | Replaced by D-73 |
 | D-16 | Blocked edit attempts are written to the audit log | Done |
 | D-17 | Blind manager rating: rate every task before delivery | Replaced by D-37 |
 | D-18 | Status flows that only move forward | Replaced by D-38 |
@@ -54,7 +54,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-36 | One owner per piece of work; work share removed | Done |
 | D-37 | Blind rating per piece: rate, deliver, then the client rates | Done |
 | D-38 | New status flows; "rated" is never stored | Done |
-| D-39 | Transactions for multi-step writes; replica set required | Done |
+| D-39 | Transactions for multi-step writes; replica set required | Replaced by D-72 |
 | D-40 | The person is loaded from the database on every request | Done |
 | D-41 | Many companies from day one | Done |
 | D-42 | Clients rate through a signed one-time link | Done |
@@ -63,8 +63,8 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-45 | Ratings shown to the employee only when both are in | Done |
 | D-46 | Rules for the client contact | Done |
 | D-47 | Email through any SMTP service, console otherwise | Done |
-| D-48 | Input checks instead of Mongoose's sanitizeFilter | Done |
-| D-49 | Tests against a real MongoDB replica set | Done |
+| D-48 | Input checks instead of Mongoose's sanitizeFilter | Replaced by D-72 |
+| D-49 | Tests against a real MongoDB replica set | Replaced by D-74 |
 | D-50 | Demo company with planted biases | Done |
 | D-51 | How the gap analysis runs | Done |
 | D-52 | z-score method and threshold 2.5 | Done |
@@ -80,13 +80,16 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-62 | Login token kept in localStorage | Done |
 | D-63 | "Rate and send to client" in one step | Done |
 | D-64 | The client's page is built for 10 seconds on a phone | Done |
-| D-65 | `npm run demo`: a temporary database, no Atlas needed | Done |
+| D-65 | `npm run demo`: a temporary database, no Atlas needed | Replaced by D-74 |
 | D-66 | Every test runs on GitHub Actions on every push | Done |
 | D-67 | The synthetic dataset is saved as two documented CSV files | Replaced by D-70 |
 | D-68 | An EDA notebook, committed with its outputs | Done (rebuilt on real data, D-70) |
 | D-69 | Supervised models are trained as a benchmark, not shipped | Done (rebuilt on real data, D-70) |
 | D-70 | Real judging data replaces the synthetic data | Done |
 | D-71 | One piece of work is one independent judgement | Done |
+| D-72 | PostgreSQL on Supabase replaces MongoDB | Done |
+| D-73 | The database itself refuses changes to locked records and fixed fields | Done |
+| D-74 | Tests and the demo run on a throw-away real PostgreSQL | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Deferred |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -103,7 +106,7 @@ How code moves between files is explained in [flow.md](flow.md).
 - **Trade-off accepted:** Express gives no structure of its own, so we chose our own folder layout (D-08).
 
 ### D-02 · MongoDB with Mongoose
-- **Status:** Done · **Date:** 2026-10-22 · **Files:** `server/src/config/db.js`, `server/src/models/*`
+- **Status:** Replaced by D-72 · **Date:** 2026-10-22 · **Files:** `server/src/config/db.js`, `server/src/models/*`
 - **Decision:** Store data in MongoDB (free Atlas cluster or local install) through Mongoose 9.
 - **Why:** Atlas is free to host. There are no table migrations to manage while the design is still changing. Mongoose gives schemas, validation and hooks, and hooks are what make the rating lock possible (D-14).
 - **Instead of:** PostgreSQL (real foreign keys and easy transactions, but needs migrations and separate hosting). The plain MongoDB driver (no schemas, no validation, no hooks).
@@ -188,19 +191,19 @@ How code moves between files is explained in [flow.md](flow.md).
 - **Trade-off accepted:** A rating given by mistake can't be fixed. This is on purpose: anything that allows fixing also allows tampering. If corrections are ever needed, they should be a new record shown next to the original, never a change to it.
 
 ### D-13 · The lock lives in two layers: API and model
-- **Status:** Done · **Date:** 2026-10-22 · **Files:** `server/src/middleware/blockEdits.js`, `server/src/models/lockRecord.js`
+- **Status:** Replaced by D-73 · **Date:** 2026-10-22 · **Files:** `server/src/middleware/blockEdits.js`, `server/src/models/lockRecord.js`
 - **Decision:** (1) Every edit or delete route for ratings always answers 403 (`blockEdits`). (2) The Mongoose plugin `lockRecord` refuses every update or delete on the locked models before the request reaches the database.
 - **Why:** The API layer alone is not enough. One careless route written later could change a rating. The model layer catches that.
 - **Trade-off accepted:** The lock is enforced by our code, not by MongoDB. Someone with direct database access (the Atlas admin, or raw driver calls through `Model.collection`) can still change data. Stopping that needs database permissions or a chain of hashes, which is beyond a mini project. This is also written in `server/README.md`.
 
 ### D-14 · `lockRecord` blocks every update and delete operation
-- **Status:** Done · **Date:** 2026-10-22 · **Files:** `server/src/models/lockRecord.js`, `server/tests/locks.test.js`
+- **Status:** Replaced by D-73 · **Date:** 2026-10-22 · **Files:** `server/src/models/lockRecord.js`, `server/tests/locks.test.js`
 - **Decision:** Hook every Mongoose operation that can change or delete existing records: `updateOne`, `updateMany`, `replaceOne`, `findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete`, `deleteOne`, `deleteMany`, `bulkWrite`, and `save()` on a record that is not new. Each hook is an `async` function that throws a `LockedRecordError`, which carries status 403.
 - **Why:** Listing every operation by name means none is forgotten. Shortcuts such as `findByIdAndUpdate` and `findByIdAndDelete` run through these operations, so they are blocked too. `locks.test.js` checks all of them on all three models.
 - **Trade-off accepted:** If a future Mongoose version adds a new kind of write, it has to be added to the list by hand.
 
 ### D-15 · Lock check also runs at `validate`, not only `save`
-- **Status:** Done · **Date:** 2026-10-22 · **Files:** `server/src/models/lockRecord.js`
+- **Status:** Replaced by D-73 · **Date:** 2026-10-22 · **Files:** `server/src/models/lockRecord.js`
 - **Decision:** The "is this an edit?" check runs at `pre('validate')` as well as `pre('save')`.
 - **Why:** Mongoose validates a record before its save hooks run. With only the save hook, an edit with bad data was refused by validation (400) instead of the lock (403). Now the lock always answers first. We found this while writing the tests.
 - **Trade-off accepted:** None.
@@ -364,7 +367,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** Lists need one extra lookup to find the ratings.
 
 ### D-39 · Transactions for multi-step writes; replica set required
-- **Status:** Done · **Date:** 2026-11-17 · **Files:** `server/src/services/workflow.js`, `server/src/services/accounts.js`, `server/src/config/db.js` · Replaces D-28, fixes the D-27 trade-off
+- **Status:** Replaced by D-72 · **Date:** 2026-11-17 · **Files:** `server/src/services/workflow.js`, `server/src/services/accounts.js`, `server/src/config/db.js` · Replaces D-28, fixes the D-27 trade-off
 - **Decision:** Manager rating, delivery, resending a link, the client's rating and company sign-up each run in a transaction, together with their audit line. Emails are sent only after the transaction is saved. At start-up the server checks that MongoDB is a replica set and stops with a clear message if not.
 - **Why:** A half-saved rating (link used up, no rating saved) is the worst failure FairView can have. Putting the audit line in the same transaction means no action is ever saved without its record.
 - **Trade-off accepted:** A plain local MongoDB install is not enough; it must run as a replica set (`server/README.md` shows how). Atlas already is one.
@@ -419,13 +422,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** The outbox shows working rating links, so it must never run on a real server. The code refuses to turn it on in production.
 
 ### D-48 · Input checks instead of Mongoose's sanitizeFilter
-- **Status:** Done · **Date:** 2026-11-17 · **Files:** `server/src/utils/validate.js`
+- **Status:** Replaced by D-72 · **Date:** 2026-11-17 · **Files:** `server/src/utils/validate.js`
 - **Decision:** Every value from a request goes through a small check (`id`, `text`, `email`, `stars`, `oneOf`, `password`) before it reaches a query. An object like `{ "$ne": null }` is refused.
 - **Instead of:** Mongoose's `sanitizeFilter` setting, which would also wrap our own `$in` filters and need `mongoose.trusted()` all over the code.
 - **Trade-off accepted:** Each route has to use the checks. The tests try injection on login and ids.
 
 ### D-49 · Tests against a real MongoDB replica set
-- **Status:** Done · **Date:** 2026-11-17 · **Files:** `server/tests/setup/*`, `server/tests/helpers/*`, `server/tests/integration/*` · Replaces D-31
+- **Status:** Replaced by D-74 · **Date:** 2026-11-17 · **Files:** `server/tests/setup/*`, `server/tests/helpers/*`, `server/tests/integration/*` · Replaces D-31
 - **Decision:** `mongodb-memory-server` starts a throw-away replica set in memory for the test run; each test file gets its own database. The lock tests in `tests/unit` still run without a database. Inside Jest, the driver is given Node's `os` module directly (`runtimeAdapters`), because its dynamic `import('os')` fails in Jest's sandbox with a misleading "Missing required sub-document 'driver'" error.
 - **Why:** Transactions, unique indexes, two clicks at the same moment and company isolation can only be proven against a real database. Mocks would have hidden all of them.
 - **Trade-off accepted:** The first test run downloads MongoDB (about 100 MB). The 146 tests take about 10 seconds instead of 3.
@@ -521,7 +524,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** No space to explain FairView to the client beyond one line.
 
 ### D-65 · `npm run demo`: a temporary database, no Atlas needed
-- **Status:** Done · **Date:** 2026-11-20 · **Files:** `server/src/scripts/demo.js`, `server/src/scripts/seed.js`
+- **Status:** Replaced by D-74 · **Date:** 2026-11-20 · **Files:** `server/src/scripts/demo.js`, `server/src/scripts/seed.js`
 - **Decision:** `npm run demo` starts a MongoDB replica set inside the server process (`mongodb-memory-server`, already used by the tests), fills it with the demo company and starts the API. Its settings win over `.env`, so the Atlas address is never touched. The seed script now exports `seedDemo()` so both commands share it.
 - **Why:** On Abhishek's laptop, Atlas refused the connection (the IP list or a blocked network port). A demo, a viva or a judge's laptop should not depend on a cloud database, an IP list or the venue's Wi-Fi.
 - **Instead of:** Asking everyone who runs the demo to set up Atlas or install MongoDB.
@@ -571,6 +574,27 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** Fewer pieces of work per pair, so fewer pairs can be judged. **For the product:** each task is rated once at delivery, which fits the assumption, but many small tasks from one sprint rated in one sitting could move together the same way. Logged as a known gap.
 ---
 
+
+### D-72 · PostgreSQL on Supabase replaces MongoDB
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `server/db/migrations/001_init.sql`, `server/src/db/index.js`, `server/src/db/rows.js`, `server/src/db/migrate.js`, every service, route and script that read or wrote data, `server/.env.example` · Replaces D-02, D-39, D-48
+- **Decision:** The database is PostgreSQL, hosted on Supabase (project "fairview", Mumbai, ap-south-1). The server talks to it with `pg` (node-postgres) and plain SQL with `$1` parameters; there is no ORM. One `db.tx()` helper runs multi-step writes in a transaction. Supabase is used only as a database: login, permissions and every rule stay in our API. The schema lives in numbered SQL files applied by `npm run migrate` (and at server start). API answers keep the same JSON shapes (`_id`, nested `client`, `{ _id, name }` references) through small mappers in `rows.js`, so the web app did not change. Ids are UUIDs.
+- **Why:** FairView's data is relational: companies have people, projects have tasks, a task has exactly one rating from each side. Postgres states those relations as foreign keys, unique constraints and checks that the database enforces, and transactions work on any Postgres, with no replica-set requirement (D-39). It also lets the database itself enforce the write-once lock (D-73). Supabase gives a free, managed Postgres in Mumbai and has no IP allow-list to fight with, which is what blocked Atlas on the builder's network (D-65). Plain SQL with parameters keeps every query visible where it runs and makes injection impossible without an extra library.
+- **Instead of:** Staying on MongoDB (the lock and relations live only in our code), Supabase's full stack with its Auth, row-level-security policies and the browser talking to the database directly (most of the API, its rules and tests would be thrown away, and the client's no-login rating link does not fit Supabase Auth), or an ORM such as Prisma (another schema language, generated code and a query engine to explain).
+- **Trade-off accepted:** Hand-written SQL and mappers instead of a model layer. Supabase publishes the `public` schema through its Data API, so every table has row level security on with no policies and the API roles' grants are revoked; the server connects as the table owner, which bypasses RLS. Free Supabase projects pause after a week without use. The server needs `DATABASE_URL`; the Session pooler address is the one that works on IPv4-only networks. SSL is encrypted by default but does not check the certificate unless `DATABASE_SSL=verify` with Supabase's CA file.
+
+### D-73 · The database itself refuses changes to locked records and fixed fields
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `server/db/migrations/001_init.sql` (`lock_record`, `keep_fixed`), `server/src/middleware/errorHandler.js`, `server/tests/integration/locks.test.js` · Replaces D-13, D-14, D-15
+- **Decision:** Triggers on `manager_ratings`, `client_ratings` and `audit_log` refuse every UPDATE, DELETE and TRUNCATE with error code FV001. Triggers on users, projects, tasks, rating links and Gap Cards refuse changes to fields that must never change (company, manager, employee, a card's snapshot...) with FV002. The error handler turns FV001 into 403 and FV002 into 409. The API's `blockEdits` routes still refuse edits first and write the attempt to the audit log.
+- **Why:** Before, the lock was a Mongoose plugin: any code or tool that skipped the model (a script, a database console) could still change a rating. Now it holds for every connection, including SQL typed straight into the Supabase dashboard (tested on the live project: update and delete of an audit line were both refused). It also closes two known gaps: fixed fields were silently ignored instead of refused.
+- **Instead of:** Database permissions only (Supabase's tools connect as the owner, so a REVOKE would not stop them), or a hash chain over the records (proves tampering afterwards, does not prevent it; still a possible next step).
+- **Trade-off accepted:** The table owner can still drop a trigger or the whole table; only a hash chain or an outside copy would catch that. `npm run seed -- --reset` has to drop and rebuild the tables, because locked rows can't be deleted.
+
+### D-74 · Tests and the demo run on a throw-away real PostgreSQL
+- **Status:** Done · **Date:** 2026-12-04 · **Files:** `server/src/db/local.js`, `server/tests/setup/*`, `server/tests/helpers/db.js`, `server/src/scripts/demo.js`, `.github/workflows/ci.yml` · Replaces D-49, D-65
+- **Decision:** The `embedded-postgres` package (pinned to PostgreSQL 17.12, the same major version as Supabase) starts a real PostgreSQL on a free port in a temporary folder. The test run starts one and gives each test file its own database with every migration applied; `npm run demo` starts one, migrates it, seeds the demo company and deletes everything on Ctrl+C. It also runs as-is on GitHub Actions.
+- **Why:** The tests must hit the same database engine as production, including its constraints and triggers, and `npm run demo` must keep working with no account and no setup on a student's Windows laptop. The package ships PostgreSQL as npm binaries for Windows, macOS and Linux, so there is nothing to install and no Docker.
+- **Instead of:** An in-memory fake (PGlite or pg-mem: not the same engine, so triggers and constraints could differ), Docker (one more install, heavy on Windows), or testing against the Supabase project (slow, shared, and tests would write into real data).
+- **Trade-off accepted:** About 30 MB of PostgreSQL binaries in `node_modules` (a dev dependency, so not in production installs). The package is a beta release line, so the version is pinned exactly. The test count went from 146 to 125: the 50 Mongoose lock tests (one per Mongoose method) became 29 tests that run SQL against the real database.
 ## Known gaps (left on purpose for now)
 
 | Gap | What could go wrong | Status |
@@ -582,10 +606,11 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 | No transactions (D-28) | Rare inconsistent states | Fixed (D-39) |
 | Tests never touch a real database (D-31) | Database-level bugs go unseen | Fixed (D-49) |
 | Lists have limits, not paging (D-60) | A big company cannot see everything | Open |
-| Lock is enforced by our code only (D-13) | A database admin can still edit | Open: database permissions or hashed records |
-| Changes to immutable fields are silently ignored | A mistake gives no warning | Open |
+| Lock is enforced by our code only (D-13) | A database admin can still edit | Fixed for everyone except the table owner (D-73); fully: hashed records |
+| Changes to immutable fields are silently ignored | A mistake gives no warning | Fixed: the database refuses them with an error (D-73) |
 | Rate-limit counters are per server (D-43) | Limits weaker with several servers | Open: shared store when scaling |
 | Sign-up email not verified (D-44) | Fake companies | Open |
+| Supabase free projects pause after a week without use (D-72) | The API can't connect until the project is restored in the dashboard | Open: a paid plan, or any activity once a week |
 | Tasks rated in one sitting may not be independent (D-71) | Many small tasks from one sprint count as many separate judgements, so a card could appear too early | Open: count per deliverable, or group tasks by sprint in the z-score |
 | Client contact could be a friend's email (D-46) | A manager rates through someone he knows | Open: domain checks, HR review of contacts |
 | Forwarded rating links (D-42) | Someone other than the client rates | Open |

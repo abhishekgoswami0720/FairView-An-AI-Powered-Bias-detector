@@ -1,7 +1,7 @@
 {
   "name": "fairview-server",
   "version": "2.0.0",
-  "description": "FairView API: per-piece manager and client ratings, locked records, gap analysis",
+  "description": "FairView API: per-piece manager and client ratings, locked records, gap analysis (PostgreSQL / Supabase)",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
@@ -9,7 +9,8 @@
     "seed": "node src/scripts/seed.js",
     "reminders": "node src/scripts/reminders.js",
     "test": "jest",
-    "demo": "node src/scripts/demo.js"
+    "demo": "node src/scripts/demo.js",
+    "migrate": "node src/db/migrate.js"
   },
   "author": "",
   "license": "ISC",
@@ -22,12 +23,12 @@
     "express-rate-limit": "^8.7.4",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.12.2",
-    "nodemailer": "^10.6.0"
+    "nodemailer": "^10.6.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
     "jest": "^30.5.2",
-    "mongodb-memory-server": "^11.3.0",
     "nodemon": "^3.1.14",
     "supertest": "^7.3.1"
   },
