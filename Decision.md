@@ -99,6 +99,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-81 | New logo: the square and the circle overlap | Done |
 | D-82 | A public front page at `/` that says what FairView is | Done |
 | D-83 | ML service: FastAPI telemetry off, FastAPI pinned | Done |
+| D-84 | Login and sign-up pages link back to the front page | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -667,6 +668,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** On 4 Dec 2026 every request to the online ML service failed with a 500, so the gap analysis showed "ML service answered 500". The logs showed the crash inside FastAPI's own telemetry layer, before any FairView code ran: Vercel's Python runtime now sets up OpenTelemetry, which switches FastAPI's telemetry on, and FastAPI then calls the logging API with arguments the runtime's OpenTelemetry version does not accept. It was reproduced locally by switching on a tracer provider (TypeError without the fix, 200 with it). We do not export traces, so nothing is lost by turning it off. The open version range let each redeploy pick up whatever was newest.
 - **Instead of:** Pinning FastAPI to a version from before the telemetry layer (0.140), which is older than the one tested; or removing Vercel's OpenTelemetry, which is not under our control.
 - **Trade-off accepted:** FastAPI security fixes now need a deliberate version bump.
+
+### D-84 · Login and sign-up pages link back to the front page
+- **Status:** Done · **Date:** 2026-12-05 · **Files:** `client/src/pages/Auth.jsx` (`AuthFrame`)
+- **Decision:** On the login, sign-up and invite pages, the FairView logo is now a link to `/`, and a "Back to home" link sits at the top right.
+- **Why:** After D-82 added the front page, a visitor who clicked "Log in" or "Set up your company" had no way back except the browser's back button. The logo alone is not enough, because not everyone knows a logo is clickable; the words say it.
+- **Instead of:** Only the logo as a link (hidden to many people) or a back arrow (needs an icon and a label anyway).
+- **Trade-off accepted:** None worth noting.
 
 ## Known gaps (left on purpose for now)
 

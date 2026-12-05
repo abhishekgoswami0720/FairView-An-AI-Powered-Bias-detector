@@ -11,7 +11,15 @@ function AuthFrame({ title, intro, children, footer }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <Logo className="mb-10" />
+        {/* Both lead back to the front page (D-84): the logo for people who expect it, the words for everyone else. */}
+        <div className="mb-10 flex items-center justify-between gap-4">
+          <Link to="/" aria-label="FairView home" className="rounded-control">
+            <Logo />
+          </Link>
+          <Link to="/" className="whitespace-nowrap py-2 text-sm font-semibold text-muted hover:text-ink">
+            Back to home
+          </Link>
+        </div>
         <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
         {intro && <p className="mt-2 text-muted">{intro}</p>}
         <div className="mt-8">{children}</div>
