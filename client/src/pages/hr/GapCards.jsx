@@ -91,6 +91,11 @@ export function GapCardDetail() {
             With the rest of the team, {card.manager.name.split(' ')[0]} rates {gapWords(current.rest.meanGap)} ({current.rest.n} pieces of work). With {first}: {gapWords(current.pair.meanGap)}.
           </p>
           <ToneSummary tone={current.tone} manager={card.manager.name.split(' ')[0]} />
+          {current.doubtfulClientRatings > 0 && (
+            <Notice tone="look" className="text-base">
+              {current.doubtfulClientRatings} of these client ratings came from a personal email address that {card.manager.name.split(' ')[0]} chose. Check those clients are real before acting on this card.
+            </Notice>
+          )}
           <p className="text-base text-muted">
             The ratings came from {current.distinctClients} client contact{current.distinctClients === 1 ? '' : 's'}. When raised, this gap scored z = {s.z?.toFixed(1)} (cards appear from ±2.5)
             {s.patternScore != null && `, and its pattern scored ${s.patternScore.toFixed(2)} on the unusualness check (about 0.5 is ordinary)`}.
@@ -117,7 +122,11 @@ export function GapCardDetail() {
             <Row key={r.taskId} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
               <div>
                 <p className="font-semibold">{r.title}</p>
-                <p className="text-sm text-muted">{r.project}, rated by {r.clientName} ({r.clientEmail}) on {date(r.ratedAt)}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                  <span>{r.project}, rated by {r.clientName} ({r.clientEmail}) on {date(r.ratedAt)}</span>
+                  {r.clientCheck?.personal && <Badge tone="look">Personal email</Badge>}
+                  {r.clientCheck?.addedByManager && <Badge>Chosen by the manager</Badge>}
+                </p>
                 {r.managerComment && (
                   <p className="mt-1 text-sm">
                     <span className="font-semibold text-mgr">Manager:</span> "{r.managerComment}" <ToneNote tone={r.managerTone} stars={r.managerScore} />

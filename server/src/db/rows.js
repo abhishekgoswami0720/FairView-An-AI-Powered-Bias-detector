@@ -5,6 +5,8 @@
 // A reference column such as manager_id becomes either the plain id, or, when the query also
 // selected manager_name, an object { _id, name } (what Mongoose called "populate").
 
+const { isPersonal } = require('../utils/clientEmail');
+
 function ref(row, key, extra = {}) {
   const id = row[`${key}_id`];
   if (id == null) return null;
@@ -41,9 +43,11 @@ function user(r) {
   };
 }
 
-function project(r, { hideClientEmail = false } = {}) {
+// clientCheck (HR only, D-85): is the client's email a personal address, and who chose the contact.
+function project(r, { hideClientEmail = false, clientCheck = false } = {}) {
   if (!r) return null;
   const client = { name: r.client_name, email: r.client_email, company: r.client_company ?? undefined };
+  if (clientCheck) client.check = { personal: isPersonal(r.client_email), addedBy: r.client_added_by_role ?? null };
   if (hideClientEmail) delete client.email;
   return {
     _id: r.id, org: r.org_id, name: r.name, description: r.description ?? undefined,

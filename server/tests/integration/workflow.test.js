@@ -47,6 +47,37 @@ describe('Projects', () => {
   });
 });
 
+describe('The client must be a real outsider (D-85)', () => {
+  test("a client email on the company's own domain is refused", async () => {
+    // Every test user's email ends in @fv.test, so fv.test is this company's domain.
+    const res = await api.post(c.rahul, '/api/projects', { name: 'Inside job', client: { name: 'Colleague', email: 'friend@fv.test' } });
+    expect(res.status).toBe(400);
+    expect(res.body.message || res.body.error).toMatch(/own email domain/);
+    const change = await api.patch(c.hr, `/api/projects/${c.project._id}/client`, { name: 'Colleague', email: 'someone@fv.test' });
+    expect(change.status).toBe(400);
+  });
+
+  test('a personal email is allowed, but HR sees it flagged with who chose it', async () => {
+    const res = await api.post(c.rahul, '/api/projects', { name: 'Side gig', client: { name: 'Ravi', email: 'ravi.k@gmail.com' } });
+    expect(res.status).toBe(201);
+    expect(res.body.client.check).toBeUndefined(); // the manager is not shown the check
+    const asHr = await api.get(c.hr, `/api/projects/${res.body._id}`);
+    expect(asHr.body.project.client.check).toEqual({ personal: true, addedBy: 'manager' });
+    const asManager = await api.get(c.rahul, `/api/projects/${res.body._id}`);
+    expect(asManager.body.project.client.check).toBeUndefined();
+    const list = await api.get(c.hr, '/api/projects');
+    expect(list.body.find((p) => p._id === res.body._id).client.check.personal).toBe(true);
+  });
+
+  test('a company-domain client is not personal; when HR sets the contact it is marked as chosen by HR', async () => {
+    const created = await api.post(c.hr, '/api/projects', { name: 'Proper', managerId: String(c.rahul._id), client: { name: 'Mark', email: 'mark@shopwave.example' } });
+    expect(created.body.client.check).toEqual({ personal: false, addedBy: 'hr' });
+    const byManager = await api.post(c.rahul, '/api/projects', { name: 'Later fixed', client: { name: 'Ravi', email: 'ravi.k2@gmail.com' } });
+    const fixed = await api.patch(c.hr, `/api/projects/${byManager.body._id}/client`, { name: 'Lisa', email: 'lisa@freightline.example' });
+    expect(fixed.body.client.check).toEqual({ personal: false, addedBy: 'hr' });
+  });
+});
+
 describe('Assigning and doing the work', () => {
   test('only the project manager can add work, and only for an active employee', async () => {
     const body = { projectId: String(c.project._id), employeeId: String(c.priya._id), title: 'X' };

@@ -220,11 +220,14 @@ POST /api/public/invite/:token { password }      → accounts.acceptInvite(): se
 ```
 POST /api/projects  (manager, or HR with managerId)
 → checkClient(): name, email; email of a FairView user?   400
+                on the company's own domain (a user's, personal domains aside)?   400 (D-85)
+→ insert with client_added_by_role = the caller's role ('hr' | 'manager')
 → Project.create, audit 'project.create'                  → 201
 GET  /api/projects                     HR all · manager his own · employee projects with her work
                                        (+ task counts; employees never see the client email)
 GET  /api/projects/:id                 project + its tasks via views.withRatings()   403 / 404
-PATCH /api/projects/:id/client  (HR)   checkClient(), audit with old -> new email
+PATCH /api/projects/:id/client  (HR)   checkClient(), audit with old -> new email, client_added_by_role = 'hr'
+                                       HR (only) gets client.check { personal, addedBy } on every project reply (D-85)
 PATCH /api/projects/:id/status         'active' | 'closed', project's manager or HR
 
 POST /api/tasks  (manager)                       routes/tasks.js

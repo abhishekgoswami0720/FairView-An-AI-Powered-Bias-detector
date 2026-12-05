@@ -86,6 +86,9 @@ describe('Turning results into Gap Cards', () => {
     expect(detail.body.ratings).toHaveLength(3);
     expect(detail.body.ratings[0]).toMatchObject({ managerScore: 2, clientScore: 5, clientEmail: c.project.client.email });
     expect(detail.body.current.rest).toMatchObject({ n: 3, meanGap: 0 });
+    // D-85: each rating says whether its client email is personal and whether the manager chose it.
+    expect(detail.body.ratings[0].clientCheck).toEqual({ personal: false, addedByManager: false });
+    expect(detail.body.current.doubtfulClientRatings).toBe(0);
 
     const review = await fx.api.post(c.hr, `/api/gap-cards/${list.body[0]._id}/review`, { outcome: 'discussed_with_manager', note: 'Talked to Rahul.' });
     expect(review.status).toBe(200);

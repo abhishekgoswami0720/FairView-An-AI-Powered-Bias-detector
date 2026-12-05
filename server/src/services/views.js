@@ -9,6 +9,7 @@
 const db = require('../db');
 const rows = require('../db/rows');
 const sameId = require('../utils/sameId');
+const { isPersonal } = require('../utils/clientEmail');
 
 const round = (x, d = 2) => (x == null || Number.isNaN(x) ? null : Math.round(x * 10 ** d) / 10 ** d);
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -183,6 +184,7 @@ async function gapCardDetail(viewer, cardId) {
   const ratings = (
     await db.query(
       `select t.id as task_id, t.title, p.name as project, p.client_company,
+              p.client_email as project_client_email, p.client_added_by_role,
               c.created_at as rated_at, m.score as manager_score, m.comment as manager_comment,
               c.score as client_score, c.comment as client_comment, c.client_name, c.client_email,
               mt.tone as manager_tone, mt.confidence as manager_tone_confidence, mt.disagrees as manager_tone_disagrees,
@@ -209,6 +211,11 @@ async function gapCardDetail(viewer, cardId) {
     clientComment: r.client_comment || null,
     clientName: r.client_name,
     clientEmail: r.client_email,
+    // D-85: a personal address, and whether the manager himself chose this contact.
+    clientCheck: {
+      personal: isPersonal(r.client_email),
+      addedByManager: r.client_added_by_role === 'manager' && r.client_email === r.project_client_email,
+    },
     managerTone: toneOf(r.manager_comment, r.manager_tone, r.manager_tone_confidence, r.manager_tone_disagrees),
     clientTone: toneOf(r.client_comment, r.client_tone, r.client_tone_confidence, r.client_tone_disagrees),
   }));
@@ -218,6 +225,8 @@ async function gapCardDetail(viewer, cardId) {
       pair: summarise(mine),
       rest: summarise(rest),
       distinctClients: new Set(ratings.map((r) => r.clientEmail)).size,
+      // Ratings from a personal address the manager chose himself: the clearest sign of a friend posing as the client.
+      doubtfulClientRatings: ratings.filter((r) => r.clientCheck.personal && r.clientCheck.addedByManager).length,
       tone: toneSummary(ratings),
     },
     ratings,

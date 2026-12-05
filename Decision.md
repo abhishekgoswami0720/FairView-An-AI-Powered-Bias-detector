@@ -100,6 +100,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-82 | A public front page at `/` that says what FairView is | Done |
 | D-83 | ML service: FastAPI telemetry off, FastAPI pinned | Done |
 | D-84 | Login and sign-up pages link back to the front page | Done |
+| D-85 | The client must be a real outsider: own domain refused, personal email flagged | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -675,6 +676,13 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** After D-82 added the front page, a visitor who clicked "Log in" or "Set up your company" had no way back except the browser's back button. The logo alone is not enough, because not everyone knows a logo is clickable; the words say it.
 - **Instead of:** Only the logo as a link (hidden to many people) or a back arrow (needs an icon and a label anyway).
 - **Trade-off accepted:** None worth noting.
+
+### D-85 · The client must be a real outsider: own domain refused, personal email flagged
+- **Status:** Done · **Date:** 2026-12-05 · **Files:** `server/src/utils/clientEmail.js`, `server/src/routes/projects.js` (`checkClient`), `server/db/migrations/003_client_added_by.sql`, `server/src/db/rows.js` (`project`), `server/src/services/views.js` (`gapCardDetail`), `client/src/pages/Projects.jsx`, `client/src/pages/hr/GapCards.jsx`
+- **Decision:** Three checks on the client contact. (1) An email on the company's own domain (the domain of any of its users, personal domains aside) is refused, like an email of a FairView user already was. (2) A personal address (Gmail, Yahoo, Outlook and similar) is allowed but flagged "Personal email". (3) The project records who chose the contact (`client_added_by_role`: HR or the manager); a manager's choice is flagged "Chosen by the manager". HR alone sees the flags: on the project list (personal emails), on the project page (both, with a sentence when they come together), and on every rating of a Gap Card, which also counts the ratings that came from a personal address the manager chose.
+- **Why:** A manager can create his own project and type in any client email, so the easiest way to game FairView was a friend posing as the client. A colleague on the company domain is never a client, so that is refused outright. A personal address is sometimes a real client (a small business owner), so refusing it would block real use; flagging it, together with who chose it, puts the decision with HR, who can check.
+- **Instead of:** Refusing personal emails (blocks real small clients); HR approval of every manager-chosen contact (slows every project; the flag gives the same signal where it matters); verifying the client by a code sent to the client company's domain (the right next step, but it needs a confirmation round trip).
+- **Trade-off accepted:** A manager can still use a friend at a real-looking company domain, and a client can still forward the link. Older projects have no record of who chose the contact.
 
 ## Known gaps (left on purpose for now)
 

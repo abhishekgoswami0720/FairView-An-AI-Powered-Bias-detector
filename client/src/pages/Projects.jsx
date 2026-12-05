@@ -9,6 +9,17 @@ import { useToast } from '../components/Toast';
 import { Pair } from '../components/Pair';
 import { Badge, Button, Dialog, Empty, Field, Input, LoadError, Loading, Notice, PageHeader, Row, Rows, Section, Select, Textarea } from '../components/ui';
 
+// HR only (D-85): a personal email chosen by the manager himself is how a friend could pose as the client.
+function ClientFlags({ check }) {
+  if (!check) return null;
+  return (
+    <>
+      {check.personal && <Badge tone="look">Personal email</Badge>}
+      {check.addedBy === 'manager' && <Badge>Chosen by the manager</Badge>}
+    </>
+  );
+}
+
 export function Projects() {
   const { user } = useAuth();
   const projects = useApi('/projects');
@@ -33,9 +44,12 @@ export function Projects() {
               <Row key={p._id} className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <Link to={`/projects/${p._id}`} className="font-semibold underline-offset-4 hover:underline">{p.name}</Link>
-                  <p className="text-sm text-muted">
-                    {p.client.company || p.client.name}
-                    {user.role === 'hr' && `, run by ${p.manager?.name}`}
+                  <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    <span>
+                      {p.client.company || p.client.name}
+                      {user.role === 'hr' && `, run by ${p.manager?.name}`}
+                    </span>
+                    {p.client.check?.personal && <ClientFlags check={p.client.check} />}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted">
@@ -155,6 +169,14 @@ export function ProjectDetail() {
         </p>
         {user.role === 'hr' && <Button size="sm" variant="quiet" onClick={() => setEditingClient(true)}>Change client contact</Button>}
       </div>
+      {project.client.check && (project.client.check.personal || project.client.check.addedBy === 'manager') && (
+        <div className="-mt-6 mb-10 flex flex-wrap items-center gap-2">
+          <ClientFlags check={project.client.check} />
+          {project.client.check.personal && project.client.check.addedBy === 'manager' && (
+            <p className="text-sm text-muted">The manager chose this contact and it is a personal address. Check that this person really works at the client.</p>
+          )}
+        </div>
+      )}
       <Section title="Work" aside={`${tasks.length} pieces`}>
         {tasks.length === 0 ? <Empty>No work on this project yet.</Empty> : (
           <Rows>
