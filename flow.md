@@ -83,7 +83,7 @@ Express checks these from top to bottom for every request.
 | 4 | `express.json({ limit: '100kb' })` | Turns a JSON body into `req.body` |
 | 5 | `GET /api/health` | `{ "ok": true }`, no login |
 | 6 | `/api/orgs` → `routes/orgs.js` | Company sign-up (public, rate limited) |
-| 7 | `/api/auth` → `routes/auth.js` | Login (public, rate limited) and "who am I" |
+| 7 | `/api/auth` → `routes/auth.js` | Login (public, rate limited), "who am I", forgot/reset password, email confirmation (D-86) |
 | 8 | `/api/public` → `routes/public.js` | Client rating link and invite link pages (no login, rate limited) |
 | 9 | `/api/users` → `routes/users.js` | People, invites, CSV import |
 | 10 | `/api/projects` → `routes/projects.js` | Projects and client contacts |
@@ -91,6 +91,7 @@ Express checks these from top to bottom for every request.
 | 12 | `/api/ratings` → `routes/ratings.js` | Only refuses edits and deletes (the lock) |
 | 13 | `/api/gap-cards` → `routes/gapCards.js` | Gap Cards and "run analysis now" (HR only) |
 | 14 | `/api/insights` → `routes/insights.js` | Employee record, manager team view, HR overview, audit log |
+| 14a | `/api/privacy` → `routes/privacy.js` | HR erases a person's or a client's name and email (D-86) |
 | 15 | `/api/dev` → `routes/dev.js` | Only if `DEV_OUTBOX=true` and not production: the email outbox |
 | 16 | 404 handler | `Not found.` |
 | 17 | `errorHandler` | Every error from above ends here (section 10) |
@@ -178,10 +179,30 @@ Left: what runs. Right: the reply if that step fails.
 POST /api/orgs  (public)                         routes/orgs.js
 → validate: orgName, name, email, password       400
 → accounts.signupOrganization()
+    acceptTerms !== true?                        400 (D-86)
     bcrypt.hash(password, 10)
     transaction: User.exists(email)?             409 email already used
-                 insert organizations, insert users (role hr), audit 'org.create'
-→ 201 { token, user }
+                 insert organizations, insert users (role hr, email_verified_at null,
+                 verify_nonce, terms_accepted_at, terms_version), audit 'org.create'
+    emails.sendEmailCheck() → /verify/<signed link>
+→ 201 { token, user (emailVerified false), emailSent }
+
+Until the link is used, requireVerified refuses POST /api/users, /users/import,
+/users/:id/resend-invite and POST /api/projects with 403. Everyone else is verified:
+the column defaults to now(), and invited people prove their email with the invite link.
+
+POST /api/auth/verify  { token }  (public)       links.matches('verify', token, verify_nonce)?  404
+→ email_verified_at = now(), verify_nonce = null, audit 'user.email.verify'   (already verified: 200)
+POST /api/auth/verify/resend  (logged in)        new verify_nonce (old link dies), email again
+
+POST /api/auth/forgot  { email }  (public, 5 per 15 min)
+→ active user with a password, not erased?       new reset_nonce, expires in 1 hour, audit, email /reset/<signed link>
+→ 200, the same message whether or not the email exists (no account discovery)
+GET  /api/auth/reset/:token                      404 bad/used · 410 expired · 403 deactivated → { email }
+POST /api/auth/reset  { token, password }        same checks, then password_hash, password_changed_at = now(),
+                                                 reset_nonce = null (update only if the nonce still matches: once)
+→ 200 { token, user }. requireAuth now refuses any token with iat < password_changed_at (401):
+  a reset logs out every other session.
 
 POST /api/auth/login  (public)                   routes/auth.js
 → email and password are text?                   400
@@ -317,6 +338,26 @@ POST /api/gap-cards/:id/review             (HR)  outcome + note, once        409
 POST /api/gap-cards/analyse                (HR)  analysis.runAnalysis() now
 ```
 
+### Erasure (D-86)
+
+```
+POST /api/privacy/erase-person { userId }  (HR)   routes/privacy.js → erasure.erasePerson()
+→ not in my company 404 · myself 409 · already erased 409 · still active 409 (deactivate first)
+→ transaction with set_config('fairview.erase', 'on', true):
+    users: name 'Erased person', email erased-<id>@erased.invalid, password and every nonce null, erased_at
+    audit_log: the old email replaced by [erased] in every detail of the company
+→ audit 'privacy.erase.person' (names no one)
+
+POST /api/privacy/client/preview { email }        projects, ratings and links that carry this email
+POST /api/privacy/erase-client { email }  (HR)    nothing found 404 · still the contact of an active project 409
+→ same transaction flag: projects, rating_links (unused ones also revoked), client_ratings and audit_log get
+  'Erased client' and one placeholder email per client (so distinct-client counts stay right)
+```
+
+In the database (`004_account_basics.sql`): `lock_record()` and `keep_fixed()` allow an UPDATE only while
+`fairview.erase` is on, and then only of `erasable_columns(table)`: client_name, client_email (client_ratings,
+rating_links) and detail (audit_log). A score, a comment, a date, any DELETE or TRUNCATE is still refused.
+
 ## 9. Who sees which rating (`views.withRatings`)
 
 For each task it loads the `ManagerRating` and `ClientRating` and adds:
@@ -445,6 +486,9 @@ lib/useApi.js  useApi(path): { data, error, loading, reload } for each page
 | `/hr/gap-cards`, `/hr/gap-cards/:id` | HR | `pages/hr/GapCards.jsx` (loaded on demand, has the chart) | `GET /gap-cards`, `GET /gap-cards/:id`, `POST .../review` |
 | `/hr/people` | HR | `pages/hr/People.jsx` | `GET/POST /users`, `POST /users/import`, `PATCH /users/:id`, `POST .../resend-invite` |
 | `/hr/audit` | HR | `pages/hr/Audit.jsx` | `GET /insights/audit` |
+| `/hr/privacy` | HR | `pages/hr/Privacy.jsx` (D-86) | `GET /users`, `POST /privacy/erase-person`, `POST /privacy/client/preview`, `POST /privacy/erase-client` |
+| `/forgot`, `/reset/:token`, `/verify/:token` | anyone | `pages/Auth.jsx` (D-86) | `POST /auth/forgot`, `GET`/`POST /auth/reset`, `POST /auth/verify` |
+| `/privacy`, `/terms` | anyone | `pages/Legal.jsx` (D-86; version date = `TERMS_VERSION` on the server) | none |
 
 `Private` in `App.jsx` sends people who are not logged in to `/login`, and people with the wrong role to their own home page (`homeFor(role)` in `lib/auth.jsx`). Shared pieces: `components/Layout.jsx` (menu by role, and `Logo`: the manager's square and the client's circle overlapping, D-81; `public/favicon.svg` is the same mark), `Pair.jsx` (the manager square and client ring on one 1-5 scale), `Stars.jsx` (star picker), `ui.jsx` (buttons, fields, rows, and a dialog that only reports a close when the `<dialog>` is really shut, so React's dev double-mount can't close it the moment it opens: D-75), `Toast.jsx`.
 

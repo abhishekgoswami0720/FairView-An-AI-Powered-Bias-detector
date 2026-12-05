@@ -1,7 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const rows = require('../db/rows');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requireVerified } = require('../middleware/auth');
 const { auditBy } = require('../utils/audit');
 const httpError = require('../utils/httpError');
 const sameId = require('../utils/sameId');
@@ -46,7 +46,7 @@ const withManagerName = (id) =>
 
 // POST /api/projects  (manager or HR) { name, description, client: { name, email, company }, managerId? }
 // A manager creates his own projects; HR must say which manager runs it.
-router.post('/', requireRole('manager', 'hr'), async (req, res) => {
+router.post('/', requireRole('manager', 'hr'), requireVerified, async (req, res) => {
   const b = req.body || {};
   let managerId = req.user.id;
   if (req.user.role === 'hr') {

@@ -13,7 +13,7 @@ afterAll(db.disconnect);
 const login = (email, password = PASSWORD) => request(app).post('/api/auth/login').send({ email, password });
 
 describe('Company sign-up', () => {
-  const signup = (body) => request(app).post('/api/orgs').send(body);
+  const signup = (body) => request(app).post('/api/orgs').send({ acceptTerms: true, ...body });
 
   test('creates a new company and its first HR admin, and logs them in', async () => {
     const res = await signup({ orgName: 'Bluepeak', name: 'Neha', email: 'neha@bluepeak.test', password: 'long-password' });

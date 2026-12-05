@@ -94,4 +94,52 @@ async function sendInvite(userId, nonce, invitedByName) {
   }
 }
 
-module.exports = { sendRatingLink, sendInvite, ratingEmail };
+// Password reset (D-86). Sent only to an account that exists; the caller always answers the same.
+async function sendPasswordReset(user, nonce) {
+  try {
+    await sendMail({
+      to: user.email,
+      subject: 'Reset your FairView password',
+      text: [
+        `Hi ${user.name},`,
+        '',
+        'Someone asked to reset the password of your FairView account. If it was you, choose a new password here:',
+        links.resetUrl(user.id, nonce),
+        '',
+        'The link works once and expires in one hour. If you did not ask for this, ignore this email: your password stays the same.',
+        '',
+        'FairView',
+      ].join('\n'),
+    });
+    return true;
+  } catch (err) {
+    console.error(`Could not send password reset to user ${user.id}:`, err.message);
+    return false;
+  }
+}
+
+// Email check for whoever signs a company up (D-86).
+async function sendEmailCheck(user, nonce) {
+  try {
+    await sendMail({
+      to: user.email,
+      subject: 'Confirm your email for FairView',
+      text: [
+        `Hi ${user.name},`,
+        '',
+        'Please confirm that this is your email address, so you can add people and projects:',
+        links.verifyUrl(user.id, nonce),
+        '',
+        'If you did not sign up for FairView, ignore this email.',
+        '',
+        'FairView',
+      ].join('\n'),
+    });
+    return true;
+  } catch (err) {
+    console.error(`Could not send email check to user ${user.id}:`, err.message);
+    return false;
+  }
+}
+
+module.exports = { sendRatingLink, sendInvite, ratingEmail, sendPasswordReset, sendEmailCheck };

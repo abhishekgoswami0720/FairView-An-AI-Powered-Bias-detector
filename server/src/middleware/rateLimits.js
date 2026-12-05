@@ -23,4 +23,6 @@ module.exports = {
   login: limiter(15 * MINUTE, 20, 'Too many failed login attempts. Please wait 15 minutes and try again.', { skipSuccessfulRequests: true }),
   signup: limiter(60 * MINUTE, 10, 'Too many sign-ups from this network. Please try again later.'),
   publicLinks: limiter(15 * MINUTE, 100, 'Too many requests. Please wait a few minutes and try again.'),
+  // Reset emails and email-check resends (D-86): each request sends an email, so keep them few.
+  accountEmails: limiter(15 * MINUTE, 5, 'Too many requests for emails. Please wait 15 minutes and try again.'),
 };

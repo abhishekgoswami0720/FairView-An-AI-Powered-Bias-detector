@@ -14,6 +14,7 @@ router.post('/', limits.signup, async (req, res) => {
     name: v.text(b.name, 'Your name', { required: true, max: 120 }),
     email: v.email(b.email),
     password: v.password(b.password),
+    acceptTerms: b.acceptTerms,
   });
   res.status(201).json(result);
 });

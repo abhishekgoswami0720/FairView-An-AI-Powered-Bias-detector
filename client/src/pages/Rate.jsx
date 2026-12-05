@@ -1,7 +1,7 @@
 // The client's page: opened from an email, no account, about 10 seconds.
 // Built for a phone first: one column, big stars, one button.
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { date, STAR_WORDS } from '../lib/format';
@@ -18,7 +18,10 @@ function Frame({ children }) {
   return (
     <div className="flex min-h-screen flex-col px-4 py-8 sm:items-center sm:justify-center">
       <div className="w-full max-w-md sm:rounded-panel sm:border sm:border-rule sm:bg-surface sm:p-8">{children}</div>
-      <p className="mt-8 text-center text-sm text-muted">FairView keeps every rating exactly as it was given.</p>
+      <p className="mt-8 max-w-md text-center text-sm text-muted">
+        FairView keeps every rating exactly as it was given. Your name, email and rating are kept for the company that sent this link;{' '}
+        <Link to="/privacy" target="_blank" className="underline underline-offset-4">how we use them</Link>.
+      </p>
     </div>
   );
 }

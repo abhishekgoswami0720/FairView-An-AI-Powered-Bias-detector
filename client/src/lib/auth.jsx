@@ -30,7 +30,13 @@ export function AuthProvider({ children }) {
     setUser(u);
   }, []);
 
-  const value = useMemo(() => ({ user, ready, signIn, logout }), [user, ready, signIn, logout]);
+  // Re-reads who I am (after confirming an email, for example).
+  const refresh = useCallback(() => {
+    if (!getToken()) return Promise.resolve();
+    return api('/auth/me').then(setUser).catch(() => {});
+  }, []);
+
+  const value = useMemo(() => ({ user, ready, signIn, logout, refresh }), [user, ready, signIn, logout, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

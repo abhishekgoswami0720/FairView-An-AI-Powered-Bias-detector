@@ -25,6 +25,11 @@ const ACTION = {
   'gapcard.create': 'raised a Gap Card',
   'gapcard.review': 'reviewed a Gap Card',
   'analysis.run': 'ran the gap analysis',
+  'user.password.reset.request': 'asked for a password reset',
+  'user.password.reset': 'reset their password',
+  'user.email.verify': 'confirmed their email',
+  'privacy.erase.person': "erased a person's name and email",
+  'privacy.erase.client': "erased a client's name and email",
 };
 
 export default function Audit() {

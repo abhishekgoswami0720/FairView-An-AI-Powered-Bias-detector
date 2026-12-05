@@ -101,6 +101,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-83 | ML service: FastAPI telemetry off, FastAPI pinned | Done |
 | D-84 | Login and sign-up pages link back to the front page | Done |
 | D-85 | The client must be a real outsider: own domain refused, personal email flagged | Done |
+| D-86 | Account and legal basics: password reset, email check, consent, privacy pages, erasure | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -683,6 +684,18 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** A manager can create his own project and type in any client email, so the easiest way to game FairView was a friend posing as the client. A colleague on the company domain is never a client, so that is refused outright. A personal address is sometimes a real client (a small business owner), so refusing it would block real use; flagging it, together with who chose it, puts the decision with HR, who can check.
 - **Instead of:** Refusing personal emails (blocks real small clients); HR approval of every manager-chosen contact (slows every project; the flag gives the same signal where it matters); verifying the client by a code sent to the client company's domain (the right next step, but it needs a confirmation round trip).
 - **Trade-off accepted:** A manager can still use a friend at a real-looking company domain, and a client can still forward the link. Older projects have no record of who chose the contact.
+
+### D-86 · Account and legal basics: password reset, email check, consent, privacy pages, erasure
+- **Status:** Done (on branch `account-basics`, live after review) · **Date:** 2026-12-05 · **Files:** `server/db/migrations/004_account_basics.sql`, `server/src/services/accounts.js`, `server/src/services/erasure.js`, `server/src/services/emails.js`, `server/src/services/links.js`, `server/src/routes/auth.js`, `server/src/routes/privacy.js`, `server/src/middleware/auth.js` (`requireVerified`, password-change check), `client/src/pages/Auth.jsx`, `client/src/pages/Legal.jsx`, `client/src/pages/hr/Privacy.jsx`, `client/src/components/Layout.jsx`
+- **Decision:**
+  - **Forgot password:** a signed link (the same HMAC scheme as invites and rating links: nothing secret stored) with a one-time nonce, valid one hour. The request always answers the same, so it cannot reveal who has an account; only active accounts with a password get an email. A reset ends every older login: `requireAuth` refuses tokens issued before `password_changed_at`.
+  - **Email check:** whoever signs a company up must use a link sent to their email before adding people or projects (both send email in the company's name). People added by HR prove their email by the invite link, so they and all existing accounts count as verified (the column defaults to now()).
+  - **Consent:** sign-up requires ticking "I accept the Terms and have read the Privacy Policy"; the time and the version (`TERMS_VERSION`, 2026-12-05) are stored. Joining by invite states the same and records it. The client's rating page links to the Privacy Policy.
+  - **Privacy Policy and Terms:** public pages in plain words. Under India's DPDP Act, 2023, the company using FairView is the Data Fiduciary and FairView processes data for it, so requests (access, correction, erasure, grievance) go to the company's HR.
+  - **Erasure:** HR erases a deactivated person, or a client no active project uses, from a new Privacy page. Names and emails are replaced everywhere, including inside locked ratings and the audit log; the ratings stay as numbers with no name. The database allows this only inside a transaction that sets `fairview.erase`, and then only for the personal columns: a score, comment, date, delete or truncate is still refused (tested).
+- **Why:** Before this, a forgotten password meant asking HR to start over, anyone could sign a company up with someone else's email and send invites in its name, and there was no lawful way to remove a person's details, because the locks refuse every change. A product that companies pay for, under the DPDP Act, needs all of these.
+- **Instead of:** Deleting ratings on request (breaks the core promise and every comparison that used them; an anonymous rating identifies no one); a database-stored reset token table (the signed-link scheme already gives one-time links with nothing secret stored); blocking unverified HR from logging in (they would not be able to find the resend button).
+- **Trade-off accepted:** Comments and task titles typed by people may still contain a name; erasure does not rewrite free text. The policy pages are a plain-words first version, not legal advice: a lawyer should review them before a paying customer.
 
 ## Known gaps (left on purpose for now)
 

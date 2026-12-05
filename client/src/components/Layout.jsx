@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { api } from '../lib/api';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { ROLE_LABEL } from '../lib/format';
@@ -10,6 +11,7 @@ const NAV = {
     ['/hr/people', 'People'],
     ['/projects', 'Projects'],
     ['/hr/audit', 'Audit log'],
+    ['/hr/privacy', 'Privacy'],
   ],
   manager: [
     ['/review', 'Review work'],
@@ -33,6 +35,30 @@ export function Logo({ className = '' }) {
       </svg>
       FairView
     </span>
+  );
+}
+
+// Whoever signed the company up confirms their email before adding people or projects (D-86).
+function VerifyBanner({ email }) {
+  const [state, setState] = useState('');
+  const resend = async () => {
+    setState('sending');
+    try {
+      const r = await api('/auth/verify/resend', { method: 'POST' });
+      setState(r.emailSent ? 'sent' : 'failed');
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <div role="status" className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-panel bg-look-soft px-5 py-4">
+      <p>
+        <strong>Confirm your email.</strong> We sent a link to {email}. Until then you can look around, but not add people or projects.
+      </p>
+      <button onClick={resend} disabled={state === 'sending' || state === 'sent'} className="font-semibold text-ink underline underline-offset-4 disabled:no-underline disabled:opacity-70">
+        {state === 'sent' ? 'New link sent' : state === 'failed' ? 'Could not send. Try again' : state === 'sending' ? 'Sending...' : 'Send a new link'}
+      </button>
+    </div>
   );
 }
 
@@ -96,6 +122,7 @@ export default function Layout() {
       )}
 
       <main id="main" className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 md:py-12">
+        {!user.emailVerified && <VerifyBanner email={user.email} />}
         <Outlet />
       </main>
     </div>

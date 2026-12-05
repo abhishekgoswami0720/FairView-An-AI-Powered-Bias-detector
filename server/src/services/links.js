@@ -1,4 +1,5 @@
-// Signed links for clients (rate one piece of work) and new users (accept an invite).
+// Signed links for clients (rate one piece of work), new users (accept an invite),
+// password resets and email verification (D-86).
 //
 // A link looks like  <record id>.<signature>
 // The signature is an HMAC of the id made with a key derived from JWT_SECRET.
@@ -39,5 +40,7 @@ function matches(purpose, token, extra = '') {
 
 const ratingUrl = (linkId) => `${appUrl}/rate/${sign('rate', linkId)}`;
 const inviteUrl = (userId, nonce) => `${appUrl}/invite/${sign('invite', userId, nonce)}`;
+const resetUrl = (userId, nonce) => `${appUrl}/reset/${sign('reset', userId, nonce)}`;
+const verifyUrl = (userId, nonce) => `${appUrl}/verify/${sign('verify', userId, nonce)}`;
 
-module.exports = { sign, idFromToken, matches, ratingUrl, inviteUrl };
+module.exports = { sign, idFromToken, matches, ratingUrl, inviteUrl, resetUrl, verifyUrl };

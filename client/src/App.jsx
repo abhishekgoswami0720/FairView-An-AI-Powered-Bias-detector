@@ -3,10 +3,12 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { homeFor, useAuth } from './lib/auth';
 import Layout from './components/Layout';
 import { Loading } from './components/ui';
-import { AcceptInvite, Login, Signup } from './pages/Auth';
+import { AcceptInvite, ForgotPassword, Login, ResetPassword, Signup, VerifyEmail } from './pages/Auth';
 import Rate from './pages/Rate';
 import DevOutbox from './pages/DevOutbox';
 import Landing from './pages/Landing';
+import { Privacy, Terms } from './pages/Legal';
+import PrivacyRequests from './pages/hr/Privacy';
 import MyWork from './pages/employee/MyWork';
 import MyRecord from './pages/employee/MyRecord';
 import Review from './pages/manager/Review';
@@ -54,6 +56,11 @@ export default function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/rate/:token" element={<Rate />} />
+      <Route path="/forgot" element={<ForgotPassword />} />
+      <Route path="/reset/:token" element={<ResetPassword />} />
+      <Route path="/verify/:token" element={<VerifyEmail />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
       <Route path="/dev/outbox" element={<DevOutbox />} />
 
       <Route element={<Private><Layout /></Private>}>
@@ -68,6 +75,7 @@ export default function App() {
         <Route path="/hr/gap-cards/:id" element={<Private roles={['hr']}><GapCardDetail /></Private>} />
         <Route path="/hr/people" element={<Private roles={['hr']}><People /></Private>} />
         <Route path="/hr/audit" element={<Private roles={['hr']}><Audit /></Private>} />
+        <Route path="/hr/privacy" element={<Private roles={['hr']}><PrivacyRequests /></Private>} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>

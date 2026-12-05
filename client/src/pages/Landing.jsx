@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Logo } from '../components/Layout';
+import { LegalLinks } from './Legal';
 
 // The public front page: what FairView is, in the app's own colours and type (D-82).
 // Everything on it is true of the product today; no customers, quotes or numbers are made up.
@@ -142,6 +143,7 @@ export default function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted sm:px-8">
           <Logo className="text-base" />
           <p>Built by Abhishek Goswami, GLA University, Mathura.</p>
+          <LegalLinks />
         </div>
       </footer>
     </div>

@@ -70,7 +70,7 @@ export default function People() {
                       </select>
                     </td>
                     <td className="px-3 py-3">
-                      {!p.active ? <Badge>Deactivated</Badge> : p.joined ? <Badge tone="cli">Active</Badge> : <Badge tone="look">Invite sent</Badge>}
+                      {p.erased ? <Badge>Erased</Badge> : !p.active ? <Badge>Deactivated</Badge> : p.joined ? <Badge tone="cli">Active</Badge> : <Badge tone="look">Invite sent</Badge>}
                     </td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex justify-end gap-3">

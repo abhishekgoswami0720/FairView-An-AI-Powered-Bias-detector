@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requireVerified } = require('../middleware/auth');
 const accounts = require('../services/accounts');
 
 const { ROLES } = accounts;
@@ -14,7 +14,7 @@ router.use(requireAuth);
 
 // POST /api/users  (HR) { name, email, role }  -> sends an invite email.
 // There is no public "join a company" sign-up: only HR adds people, and HR gives the role.
-router.post('/', requireRole('hr'), async (req, res) => {
+router.post('/', requireRole('hr'), requireVerified, async (req, res) => {
   const b = req.body || {};
   const { user, emailSent } = await accounts.inviteUser(req, {
     name: v.text(b.name, 'Name', { required: true, max: 120 }),
@@ -25,14 +25,14 @@ router.post('/', requireRole('hr'), async (req, res) => {
 });
 
 // POST /api/users/import  (HR) text/csv body or { csv }  -> invites everyone in the file.
-router.post('/import', requireRole('hr'), express.text({ type: ['text/csv', 'text/plain'], limit: '1mb' }), async (req, res) => {
+router.post('/import', requireRole('hr'), requireVerified, express.text({ type: ['text/csv', 'text/plain'], limit: '1mb' }), async (req, res) => {
   const csv = typeof req.body === 'string' ? req.body : req.body?.csv;
   if (typeof csv !== 'string' || !csv.trim()) throw httpError(400, 'Send the CSV file contents.');
   res.status(201).json(await accounts.importUsers(req, csv));
 });
 
 // POST /api/users/:id/resend-invite  (HR)
-router.post('/:id/resend-invite', requireRole('hr'), async (req, res) => {
+router.post('/:id/resend-invite', requireRole('hr'), requireVerified, async (req, res) => {
   res.json(await accounts.resendInvite(req, v.id(req.params.id)));
 });
 
@@ -42,7 +42,7 @@ router.get('/', async (req, res) => {
   const role = req.query.role ? v.oneOf(req.query.role, ROLES, 'Role') : null;
   const isHr = req.user.role === 'hr';
   const users = await db.query(
-    `select id, name, email, role, active, created_at, password_hash is not null as joined from users
+    `select id, name, email, role, active, created_at, password_hash is not null as joined, erased_at is not null as erased from users
      where org_id = $1 and ($2::text is null or role = $2) and ($3 or active)
      order by name`,
     [req.user.org, role, isHr]
@@ -50,7 +50,7 @@ router.get('/', async (req, res) => {
   res.json(
     users.map((u) =>
       isHr
-        ? { id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, joined: u.joined, createdAt: u.created_at }
+        ? { id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, joined: u.joined, erased: u.erased, createdAt: u.created_at }
         : { id: u.id, name: u.name, role: u.role }
     )
   );
