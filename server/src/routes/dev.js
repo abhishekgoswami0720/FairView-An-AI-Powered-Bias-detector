@@ -15,6 +15,7 @@ router.get('/outbox', (req, res) => {
       links: m.text.match(/https?:\/\/\S+/g) || [],
       ratingToken: tokenAfter(m.text, 'rate'),
       inviteToken: tokenAfter(m.text, 'invite'),
+      digestToken: tokenAfter(m.text, 'digest'),
     }))
   );
 });

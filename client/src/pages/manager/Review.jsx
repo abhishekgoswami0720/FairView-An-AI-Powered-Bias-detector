@@ -79,8 +79,8 @@ function RateRow({ task, onDone }) {
   const act = async (fn, message) => {
     setBusy(true);
     try {
-      await fn();
-      toast(message);
+      const override = await fn();
+      toast(typeof override === 'string' ? override : message);
       onDone();
     } catch (err) {
       toast(err.message, 'bad');
@@ -92,7 +92,9 @@ function RateRow({ task, onDone }) {
     act(async () => {
       await api(`/tasks/${task._id}/rating`, { method: 'POST', body: { score, comment: comment || undefined } });
       const res = await api(`/tasks/${task._id}/deliver`, { method: 'POST' });
+      if (res.waitingForDigest) return `Rated ${score} stars. It goes to the client in this week's email.`;
       if (!res.emailSent) throw new Error('Rated and delivered, but the email to the client failed. Use "Resend link" below.');
+      return undefined;
     }, `Rated ${score} stars and sent to the client.`);
   const sendBack = () =>
     act(() => api(`/tasks/${task._id}/status`, { method: 'PATCH', body: { status: 'in_progress' } }), `Sent back to ${task.employee?.name}.`);
@@ -129,8 +131,8 @@ function DeliverRow({ task, onDone }) {
   const deliver = async () => {
     setBusy(true);
     try {
-      await api(`/tasks/${task._id}/deliver`, { method: 'POST' });
-      toast('Sent to the client.');
+      const res = await api(`/tasks/${task._id}/deliver`, { method: 'POST' });
+      toast(res.waitingForDigest ? "Delivered. It goes to the client in this week's email." : 'Sent to the client.');
       onDone();
     } catch (err) {
       toast(err.message, 'bad');

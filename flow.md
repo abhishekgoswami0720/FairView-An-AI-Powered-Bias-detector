@@ -37,9 +37,11 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `server/`: `npm run migrate` | `src/db/migrate.js` | Applies any SQL file in `db/migrations/` not yet applied to `DATABASE_URL`, then exits (the server also does this at start) |
 | `server/`: `npm run seed` | `src/scripts/seed.js` | Creates the demo company, then exits (section 13) |
 | `server/`: `npm run reminders` | `src/scripts/reminders.js` | Sends one reminder per unused rating link, then exits (section 13) |
+| `server/`: `npm run digest` | `src/jobs/weeklyDigest.js` | Sends the weekly client emails now, then exits (section 13, D-88) |
 | `server/`: `npm test` | Jest → `tests/setup/globalSetup.js` | Starts a throw-away PostgreSQL, runs the tests (section 14) |
 | `ml/`: `uvicorn app.main:app --port 8000` | `app/main.py` | Starts the ML service on port 8000; builds or loads the tone model in the background |
 | Vercel (online, D-80) | `api/index.js` | Every request to `/api/*` runs the Express app in a serverless function (connects and migrates once per instance); everything else is the built React app |
+| Vercel Schedules, Mondays 9 am India time (online, D-88) | `api/jobs/weekly-digest.mjs` → `server/src/jobs/weeklyDigest.js` | A private function (no URL): connects, migrates, `digests.sendDueDigests()` |
 | Vercel ML project (online, D-80) | `ml/api/index.py`, `ml/vercel.json` | The build trains the tone model into `ml/.cache`; every request runs the FastAPI app |
 | `e2e/`: `npx playwright test` | `playwright.config.js` | Starts the ML service, `npm run demo` and the web app's dev server, then runs the browser tests (section 14) |
 | `ml/`: `python -m pytest` | `tests/*.py` | ML tests |
@@ -84,14 +86,15 @@ Express checks these from top to bottom for every request.
 | 5 | `GET /api/health` | `{ "ok": true }`, no login |
 | 6 | `/api/orgs` → `routes/orgs.js` | Company sign-up (public, rate limited) |
 | 7 | `/api/auth` → `routes/auth.js` | Login (public, rate limited), "who am I", forgot/reset password, email confirmation (D-86) |
-| 8 | `/api/public` → `routes/public.js` | Client rating link and invite link pages (no login, rate limited) |
+| 8 | `/api/public` → `routes/public.js` | Client rating link, weekly digest page (D-88) and invite link pages (no login, rate limited) |
 | 9 | `/api/users` → `routes/users.js` | People, invites, CSV import |
-| 10 | `/api/projects` → `routes/projects.js` | Projects and client contacts |
+| 10 | `/api/projects` → `routes/projects.js` | Projects, client contacts, rating-email setting, CSV import of work (D-87) |
 | 11 | `/api/tasks` → `routes/tasks.js` | Work, status changes, manager rating, delivery, resend link |
 | 12 | `/api/ratings` → `routes/ratings.js` | Only refuses edits and deletes (the lock) |
 | 13 | `/api/gap-cards` → `routes/gapCards.js` | Gap Cards and "run analysis now" (HR only) |
 | 14 | `/api/insights` → `routes/insights.js` | Employee record, manager team view, HR overview, audit log |
 | 14a | `/api/privacy` → `routes/privacy.js` | HR erases a person's or a client's name and email (D-86) |
+| 14b | `/api/digests` → `routes/digests.js` | HR sends the weekly client emails now (D-88) |
 | 15 | `/api/dev` → `routes/dev.js` | Only if `DEV_OUTBOX=true` and not production: the email outbox |
 | 16 | 404 handler | `Not found.` |
 | 17 | `errorHandler` | Every error from above ends here (section 10) |
@@ -247,9 +250,23 @@ POST /api/projects  (manager, or HR with managerId)
 GET  /api/projects                     HR all · manager his own · employee projects with her work
                                        (+ task counts; employees never see the client email)
 GET  /api/projects/:id                 project + its tasks via views.withRatings()   403 / 404
+                                       + waitingForDigest (manager and HR): digests.waitingCount()
 PATCH /api/projects/:id/client  (HR)   checkClient(), audit with old -> new email, client_added_by_role = 'hr'
                                        HR (only) gets client.check { personal, addedBy } on every project reply (D-85)
 PATCH /api/projects/:id/status         'active' | 'closed', project's manager or HR
+PATCH /api/projects/:id/client-emails  'each' | 'weekly', project's manager or HR, audit 'project.client_emails' (D-88)
+                                       (POST /api/projects also takes clientEmails; the API default is 'each',
+                                        the web app's form starts on 'weekly')
+
+POST /api/projects/:id/tasks/import  (the project's manager) text/csv    (D-87)
+→ taskImport.importTasks()
+    project in my company? mine? active?                 404 / 403 / 409
+    readCsv(): csv-parse; findColumns() picks title|summary|task, assignee|employee|email|owner, description|details
+               no title or assignee header / no rows / > 500 rows   400
+    every line: title, assignee = active employee by email, or by full name if only one has it,
+                not already on the project, not twice in the file
+    any line wrong → 200 { created: [], errors: [{ line, error }] }  (nothing added)
+    else one transaction: insert every task + audit 'task.create' "(CSV import)"  → 201 { created, errors: [] }
 
 POST /api/tasks  (manager)                       routes/tasks.js
 → Project in my company? mine? active?           404 / 403 / 409
@@ -277,11 +294,12 @@ POST /api/tasks/:id/deliver  (manager)
 → workflow.deliverTask(): transaction
     loadOwnTask(), status 'submitted'?                    409
     ManagerRating.exists?                                 409 Rate this work before delivering it.
-    RatingLink.create (client from the project, expires in 14 days)
+    RatingLink.create (client from the project, expires in 14 days; 21 on a 'weekly' project)
     task: status 'delivered', deliveredAt, ratingWindowEndsAt
     audit 'task.deliver'
-  after saving: emails.sendRatingLink(link, 'request') → links.ratingUrl(linkId) → mailer.sendMail()
+  'each' project, after saving: emails.sendRatingLink(link, 'request') → links.ratingUrl(linkId) → mailer.sendMail()
 → 200 { task, emailSent }
+  'weekly' project: nothing is sent (sent_at stays empty)  → 200 { task, emailSent: false, waitingForDigest: true }
 
 POST /api/tasks/:id/resend-link  (task's manager or HR)
 → workflow.resendRatingLink(): transaction
@@ -311,6 +329,29 @@ POST /api/public/rate/:token { score, comment }
     audit 'rating.client.create' by 'client <email>'
   after saving: analysis.schedule(org)
 → 201 { ok, score }
+```
+
+### The weekly client digest (D-88)
+
+```
+Vercel Schedules (Mon 9 am IST) → api/jobs/weekly-digest.mjs → jobs/weeklyDigest.handler (handleSchedule)
+POST /api/digests/send  (HR, own company only)                → same function, audit 'digest.send_now'
+→ digests.sendDueDigests({ orgId? })
+    collect(): rating_links waiting = not sent, no digest, unused, not revoked, not expired
+               grouped by (company, client email); per group, one transaction:
+                 insert rating_digests (expires = the latest link's)
+                 update rating_links set digest_id ... where still waiting   (0 rows → another run took them: delete the digest)
+                 audit 'digest.create' by 'weekly digest'
+    every digest with sent_at empty (new, or failed before) → sendDigest():
+        mailer.sendMail(digestEmail()): the list of work + links.digestUrl(id)
+        ok → digest.sent_at and its links' sent_at = now()   (fails → stays empty, tried next run)
+→ { created, sent, pending }
+
+GET /api/public/digest/:token
+→ digests.describeDigest(): links.matches('digest', token)?      404
+    each link of the digest: state ready | rated | replaced | expired,
+    token = links.sign('rate', linkId) only while 'ready', score only when 'rated'
+→ the page (client/src/pages/Digest.jsx) rates each piece with POST /api/public/rate/:token (above)
 ```
 
 ### The lock
@@ -476,12 +517,13 @@ lib/useApi.js  useApi(path): { data, error, loading, reload } for each page
 | `/login`, `/signup` | anyone | `pages/Auth.jsx` | `POST /auth/login`, `POST /orgs` |
 | `/invite/:token` | invited person | `pages/Auth.jsx` | `GET`, `POST /public/invite/:token` |
 | `/rate/:token` | the client | `pages/Rate.jsx` | `GET`, `POST /public/rate/:token` |
+| `/digest/:token` | the client (weekly email, D-88) | `pages/Digest.jsx` | `GET /public/digest/:token`, then `POST /public/rate/:token` per piece |
 | `/dev/outbox` | development only | `pages/DevOutbox.jsx` | `GET /dev/outbox` |
 | `/work` | employee | `pages/employee/MyWork.jsx` | `GET /tasks`, `PATCH /tasks/:id/status` |
 | `/record` | employee | `pages/employee/MyRecord.jsx` | `GET /insights/record` |
 | `/review` | manager | `pages/manager/Review.jsx` | `GET /tasks`, `POST /tasks/:id/rating` then `/deliver`, `PATCH .../status`, `POST .../resend-link` |
 | `/team` | manager | `pages/manager/Team.jsx` | `GET /insights/team` |
-| `/projects`, `/projects/:id` | manager, HR (employee: own) | `pages/Projects.jsx` | `GET/POST /projects`, `POST /tasks`, `PATCH /projects/:id/client`, `.../status` |
+| `/projects`, `/projects/:id` | manager, HR (employee: own) | `pages/Projects.jsx` | `GET/POST /projects`, `POST /tasks`, `PATCH /projects/:id/client`, `.../status`, `.../client-emails`, `POST /projects/:id/tasks/import`, HR: `POST /digests/send` |
 | `/hr` | HR | `pages/hr/Overview.jsx` | `GET /insights/overview`, `POST /gap-cards/analyse` |
 | `/hr/gap-cards`, `/hr/gap-cards/:id` | HR | `pages/hr/GapCards.jsx` (loaded on demand, has the chart) | `GET /gap-cards`, `GET /gap-cards/:id`, `POST .../review` |
 | `/hr/people` | HR | `pages/hr/People.jsx` | `GET/POST /users`, `POST /users/import`, `PATCH /users/:id`, `POST .../resend-invite` |
@@ -515,8 +557,11 @@ npm run migrate                                  src/db/migrate.js
 → db.connect(DATABASE_URL) → migrate(): every new file in server/db/migrations, each in a transaction
 
 npm run reminders                                src/scripts/reminders.js  (run once a day)
-→ select rating_links: unused, not revoked, not reminded, not expired, sent > 3 days ago
+→ select rating_links: unused, not revoked, not reminded, not expired, sent > 3 days ago, not in a digest (D-88)
 → emails.sendRatingLink(link, 'reminder') for each → sets reminded_at
+
+npm run digest                                   src/jobs/weeklyDigest.js  (D-88; online it runs on Vercel Schedules)
+→ db.connect(DATABASE_URL) → migrate() → digests.sendDueDigests() for every company → print counts
 ```
 
 ## 14. Tests
@@ -538,10 +583,12 @@ npm run reminders                                src/scripts/reminders.js  (run 
 | `integration/analysis.test.js` | Gap Cards with a fake ML service, re-flag rule, failures, overview numbers |
 | `integration/tones.test.js` | The tone check with a fake ML service: 503 and failures never break the gap analysis, each comment is judged once, HR sees tones on the Gap Card, managers and employees never do |
 | `integration/timeouts.test.js` | A query slower than the time limit fails with 503 instead of hanging (D-76) |
+| `integration/taskImport.test.js` | CSV import (D-87): our template and a Jira export, all-or-nothing with line numbers, same file twice, a shared name, missing headers, who may import |
+| `integration/digest.test.js` | Weekly digest (D-88): nothing sent on delivery, one email per client, running twice sends nothing, rating each piece on the page, forged links, "each" projects untouched, a failed email retried, HR's send-now, company isolation, erasure |
 | `integration/loginLimit.test.js` | With rate limits on: 25 good logins pass, the 21st failed one is blocked (D-79) |
 
 **ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges), `test_tone.py` (`n't` becomes `not`, the disagree rule, 503 while loading, the real model on clear praise and criticism, input limits).
 
-**Browser (`e2e/`, Playwright, D-78):** `npx playwright test` reads `e2e/playwright.config.js`, which starts three servers in order and waits for each: the ML service (`/health`), `npm run demo` in `server/` (a throw-away PostgreSQL with the demo company; `SMTP_URL` empty so emails go to the dev outbox) and the Vite **dev** server (React StrictMode on, as in development). `tests/loop.spec.js` then runs 8 tests in order on one browser: dialogs stay open (D-75), manager creates a project and work, employee starts and submits, manager rates and sends (the rating link is read from `GET /api/dev/outbox`), client rates once, employee sees both ratings, HR's Gap Card shows the tone note (it presses "Run analysis now" until the ML service's tone model is ready), HR's dialogs and the audit log.
+**Browser (`e2e/`, Playwright, D-78):** `npx playwright test` reads `e2e/playwright.config.js`, which starts three servers in order and waits for each: the ML service (`/health`), `npm run demo` in `server/` (a throw-away PostgreSQL with the demo company; `SMTP_URL` empty so emails go to the dev outbox) and the Vite **dev** server (React StrictMode on, as in development). `tests/loop.spec.js` then runs 8 tests in order on one browser: dialogs stay open (D-75), manager creates a project and work, employee starts and submits, manager rates and sends (the rating link is read from `GET /api/dev/outbox`), client rates once, employee sees both ratings, HR's Gap Card shows the tone note (it presses "Run analysis now" until the ML service's tone model is ready), HR's dialogs and the audit log. `tests/pilot.spec.js` then runs 4 more (D-87, D-88): a weekly project and a CSV import (a bad file adds nothing, the fixed one adds both), two people submit and the manager delivers (nothing reaches the client yet), HR presses "Send weekly emails now" (exactly one email), and the client rates both pieces on the digest page on a phone-sized screen.
 
 **On GitHub (`.github/workflows/ci.yml`):** the same commands run on every push to `main` and on every pull request, in four parallel jobs (API tests, ML tests, web app build, browser tests). `npm ci` installs PostgreSQL itself (the `embedded-postgres` package), so the API tests need no database service. A failing job turns the README's CI badge red.

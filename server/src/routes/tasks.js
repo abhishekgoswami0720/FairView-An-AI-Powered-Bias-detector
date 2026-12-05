@@ -123,10 +123,10 @@ router.post('/:id/rating', requireRole('manager'), async (req, res) => {
   res.status(201).json(rating);
 });
 
-// POST /api/tasks/:id/deliver  (manager) -> emails the client a one-time rating link.
+// POST /api/tasks/:id/deliver  (manager) -> emails the client a one-time rating link,
+// or, on a 'weekly' project, adds it to the next weekly email (D-88).
 router.post('/:id/deliver', requireRole('manager'), async (req, res) => {
-  const { task, emailSent } = await workflow.deliverTask(req, v.id(req.params.id));
-  res.json({ task, emailSent });
+  res.json(await workflow.deliverTask(req, v.id(req.params.id)));
 });
 
 // POST /api/tasks/:id/resend-link  (task's manager or HR) -> a new link; older ones stop working.

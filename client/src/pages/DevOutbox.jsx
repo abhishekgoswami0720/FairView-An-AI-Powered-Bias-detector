@@ -30,6 +30,7 @@ export default function DevOutbox() {
               <p className="text-sm text-muted">To {m.to}</p>
               <div className="mt-3 flex gap-3">
                 {m.ratingToken && <Link className="font-semibold text-cli underline underline-offset-4" to={`/rate/${m.ratingToken}`}>Open as the client</Link>}
+                {m.digestToken && <Link className="font-semibold text-cli underline underline-offset-4" to={`/digest/${m.digestToken}`}>Open the weekly page as the client</Link>}
                 {m.inviteToken && <Link className="font-semibold text-mgr underline underline-offset-4" to={`/invite/${m.inviteToken}`}>Open the invite</Link>}
               </div>
               <details className="mt-2 text-sm">

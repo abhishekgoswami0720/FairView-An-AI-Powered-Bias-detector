@@ -102,7 +102,8 @@ The 10% share is a guess: we found no study of how many people leave over an unf
 | Running on Supabase (PostgreSQL) | **Working and verified**: schema applied to the live project; the lock tested there (an edit and a delete of a locked record were both refused); the app ran the full loop against it from the builder's laptop (4 Dec 2026) | `server/db/migrations/001_init.sql`, `server/src/db/index.js` |
 | Email in the demo | **Mocked**: emails are printed and shown on a "Dev outbox" page instead of being sent | `server/src/routes/dev.js` |
 | Detector accuracy | **Partial**: tested on real figure skating judging scores (8 of its 10 flags were judges scoring their own country's skaters; 0.3% of other pairs flagged), not yet on a company's ratings | `ml/reports/evaluation.md`, `ml/ML_REPORT.md` |
-| Rating inside Jira, hosted online, client email-domain checks | **Planned** | `Decision.md` (known gaps and plans) |
+| Hosted online, client email-domain checks, weekly client digest, task import from CSV or a Jira export | **Built** | `Decision.md` D-80, D-85, D-87, D-88 |
+| Rating inside Jira | **Planned** | `Decision.md` (known gaps and plans) |
 
 **Where the pitch and the code disagree:**
 
@@ -174,7 +175,7 @@ Same engineer, same project.
 
 **The biggest point of friction:** the client has to act on a separate email, outside the tool he uses to accept work. If clients ignore it, FairView has nothing to compare.
 
-**Proposed change (not built):** put the rating where the client already is. When the product owner moves a story to "Done" in Jira, a one-tap rating appears right there. Until then, a weekly digest email with every piece of work delivered to that client, rated on one page, would cut the number of emails.
+**Proposed change (not built):** put the rating where the client already is. When the product owner moves a story to "Done" in Jira, a one-tap rating appears right there. Until then, a weekly digest email with every piece of work delivered to that client, rated on one page, cuts the number of emails: this is now built (D-88), and a manager can import his Jira tickets from a CSV export (D-87).
 
 **Fit with real working conditions:**
 

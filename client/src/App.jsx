@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import { Loading } from './components/ui';
 import { AcceptInvite, ForgotPassword, Login, ResetPassword, Signup, VerifyEmail } from './pages/Auth';
 import Rate from './pages/Rate';
+import Digest from './pages/Digest';
 import DevOutbox from './pages/DevOutbox';
 import Landing from './pages/Landing';
 import { Privacy, Terms } from './pages/Legal';
@@ -56,6 +57,7 @@ export default function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/rate/:token" element={<Rate />} />
+      <Route path="/digest/:token" element={<Digest />} />
       <Route path="/forgot" element={<ForgotPassword />} />
       <Route path="/reset/:token" element={<ResetPassword />} />
       <Route path="/verify/:token" element={<VerifyEmail />} />

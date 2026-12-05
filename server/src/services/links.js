@@ -1,5 +1,5 @@
 // Signed links for clients (rate one piece of work), new users (accept an invite),
-// password resets and email verification (D-86).
+// password resets, email verification (D-86) and the weekly client digest (D-88).
 //
 // A link looks like  <record id>.<signature>
 // The signature is an HMAC of the id made with a key derived from JWT_SECRET.
@@ -42,5 +42,6 @@ const ratingUrl = (linkId) => `${appUrl}/rate/${sign('rate', linkId)}`;
 const inviteUrl = (userId, nonce) => `${appUrl}/invite/${sign('invite', userId, nonce)}`;
 const resetUrl = (userId, nonce) => `${appUrl}/reset/${sign('reset', userId, nonce)}`;
 const verifyUrl = (userId, nonce) => `${appUrl}/verify/${sign('verify', userId, nonce)}`;
+const digestUrl = (digestId) => `${appUrl}/digest/${sign('digest', digestId)}`;
 
-module.exports = { sign, idFromToken, matches, ratingUrl, inviteUrl, resetUrl, verifyUrl };
+module.exports = { sign, idFromToken, matches, ratingUrl, inviteUrl, resetUrl, verifyUrl, digestUrl };

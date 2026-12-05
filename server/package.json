@@ -10,12 +10,14 @@
     "reminders": "node src/scripts/reminders.js",
     "test": "jest",
     "demo": "node src/scripts/demo.js",
-    "migrate": "node src/db/migrate.js"
+    "migrate": "node src/db/migrate.js",
+    "digest": "node src/jobs/weeklyDigest.js"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@vercel/functions": "^3.12.1",
+    "@vercel/schedules": "^0.0.3",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",

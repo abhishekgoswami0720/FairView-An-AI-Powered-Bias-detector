@@ -2,6 +2,7 @@ const express = require('express');
 const limits = require('../middleware/rateLimits');
 const workflow = require('../services/workflow');
 const accounts = require('../services/accounts');
+const digests = require('../services/digests');
 const v = require('../utils/validate');
 
 // Pages that work WITHOUT a login. Each one is protected by a signed link instead.
@@ -19,6 +20,12 @@ router.post('/rate/:token', async (req, res) => {
   const input = { score: v.stars(b.score), comment: v.text(b.comment, 'Comment', { max: 1000 }) };
   const rating = await workflow.submitClientRating(req.params.token, input);
   res.status(201).json({ ok: true, score: rating.score });
+});
+
+// GET /api/public/digest/:token  -> the week's work for one client (D-88). Each item carries its
+// own rating token, and is rated with POST /api/public/rate/:token like any other.
+router.get('/digest/:token', async (req, res) => {
+  res.json(await digests.describeDigest(req.params.token));
 });
 
 // GET /api/public/invite/:token  -> who is being invited.

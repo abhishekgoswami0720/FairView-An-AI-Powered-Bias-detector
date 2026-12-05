@@ -4,10 +4,35 @@
   "buildCommand": "npm run build --prefix client",
   "outputDirectory": "client/dist",
   "functions": {
-    "api/index.js": { "maxDuration": 60, "includeFiles": "server/db/migrations/**" }
+    "api/index.js": {
+      "maxDuration": 60,
+      "includeFiles": "server/db/migrations/**"
+    },
+    "api/jobs/weekly-digest.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "server/db/migrations/**",
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/(.*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ],
+  "schedules": {
+    "weekly-client-digest": {
+      "schedule": "0 9 * * 1",
+      "timezone": "Asia/Kolkata",
+      "function": "api/jobs/weekly-digest"
+    }
+  }
 }

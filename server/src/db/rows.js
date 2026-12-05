@@ -51,7 +51,7 @@ function project(r, { hideClientEmail = false, clientCheck = false } = {}) {
   if (hideClientEmail) delete client.email;
   return {
     _id: r.id, org: r.org_id, name: r.name, description: r.description ?? undefined,
-    manager: ref(r, 'manager'), client, status: r.status, ...stamps(r),
+    manager: ref(r, 'manager'), client, clientEmails: r.client_emails ?? 'each', status: r.status, ...stamps(r),
   };
 }
 

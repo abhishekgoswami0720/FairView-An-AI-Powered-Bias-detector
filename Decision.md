@@ -102,6 +102,8 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-84 | Login and sign-up pages link back to the front page | Done |
 | D-85 | The client must be a real outsider: own domain refused, personal email flagged | Done |
 | D-86 | Account and legal basics: password reset, email check, consent, privacy pages, erasure | Done |
+| D-87 | Import a project's work from a CSV file (our template or a Jira export), all or nothing | Done |
+| D-88 | Weekly client digest: one email a week, every piece rated on one page | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -686,7 +688,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Trade-off accepted:** A manager can still use a friend at a real-looking company domain, and a client can still forward the link. Older projects have no record of who chose the contact.
 
 ### D-86 · Account and legal basics: password reset, email check, consent, privacy pages, erasure
-- **Status:** Done (on branch `account-basics`, live after review) · **Date:** 2026-12-05 · **Files:** `server/db/migrations/004_account_basics.sql`, `server/src/services/accounts.js`, `server/src/services/erasure.js`, `server/src/services/emails.js`, `server/src/services/links.js`, `server/src/routes/auth.js`, `server/src/routes/privacy.js`, `server/src/middleware/auth.js` (`requireVerified`, password-change check), `client/src/pages/Auth.jsx`, `client/src/pages/Legal.jsx`, `client/src/pages/hr/Privacy.jsx`, `client/src/components/Layout.jsx`
+- **Status:** Done (live since 2026-12-05) · **Date:** 2026-12-05 · **Files:** `server/db/migrations/004_account_basics.sql`, `server/src/services/accounts.js`, `server/src/services/erasure.js`, `server/src/services/emails.js`, `server/src/services/links.js`, `server/src/routes/auth.js`, `server/src/routes/privacy.js`, `server/src/middleware/auth.js` (`requireVerified`, password-change check), `client/src/pages/Auth.jsx`, `client/src/pages/Legal.jsx`, `client/src/pages/hr/Privacy.jsx`, `client/src/components/Layout.jsx`
 - **Decision:**
   - **Forgot password:** a signed link (the same HMAC scheme as invites and rating links: nothing secret stored) with a one-time nonce, valid one hour. The request always answers the same, so it cannot reveal who has an account; only active accounts with a password get an email. A reset ends every older login: `requireAuth` refuses tokens issued before `password_changed_at`.
   - **Email check:** whoever signs a company up must use a link sent to their email before adding people or projects (both send email in the company's name). People added by HR prove their email by the invite link, so they and all existing accounts count as verified (the column defaults to now()).
@@ -696,6 +698,25 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** Before this, a forgotten password meant asking HR to start over, anyone could sign a company up with someone else's email and send invites in its name, and there was no lawful way to remove a person's details, because the locks refuse every change. A product that companies pay for, under the DPDP Act, needs all of these.
 - **Instead of:** Deleting ratings on request (breaks the core promise and every comparison that used them; an anonymous rating identifies no one); a database-stored reset token table (the signed-link scheme already gives one-time links with nothing secret stored); blocking unverified HR from logging in (they would not be able to find the resend button).
 - **Trade-off accepted:** Comments and task titles typed by people may still contain a name; erasure does not rewrite free text. The policy pages are a plain-words first version, not legal advice: a lawyer should review them before a paying customer.
+
+### D-87 · Import a project's work from a CSV file
+- **Status:** Done · **Date:** 2026-12-05 · **Files:** `server/src/services/taskImport.js`, `server/src/routes/projects.js` (`POST /api/projects/:id/tasks/import`), `client/src/pages/Projects.jsx` (`ImportWork`), `server/tests/integration/taskImport.test.js`, `e2e/tests/pilot.spec.js`
+- **Decision:** The project's manager uploads a CSV with one row per piece of work: `title`, `assignee` (the employee's email, or her full name exactly as in FairView) and an optional `description`. A Jira "Export CSV" works as it is: `Summary`, `Assignee` and `Description` are read and every other column is ignored. Every line is checked first; if any line is wrong (unknown or inactive person, empty title, a name shared by two employees, work already on the project, the same line twice), **nothing** is added and the reply lists every problem with its line number. Otherwise all rows are added in one transaction, each with its own `task.create` audit entry marked "CSV import". At most 500 rows.
+- **Why:** In a pilot, a manager already has his task list in Jira or a spreadsheet. If he must type every task again into FairView, he stops after a week, and without tasks there is nothing for the client to rate. All or nothing, plus refusing work already on the project, makes uploading a corrected file (or the same file twice) safe: there is never a half-imported list to clean up.
+- **Instead of:** A live Jira connection (needs OAuth, a Jira app and a company's admin approval: too much before one pilot has shown clients rate); importing the good lines and skipping the bad ones like the people import (a second upload of the fixed file would then add the good lines twice, or need the manager to cut them out); `name` as a title header (a people file uploaded by mistake would become tasks named after people).
+- **Trade-off accepted:** The import is a copy, not a sync: new tickets in Jira need a new upload, and a ticket renamed in Jira is not renamed here. Matching by full name only works when the Jira name and the FairView name are written the same; otherwise the line asks for an email.
+
+### D-88 · Weekly client digest: one email a week, every piece rated on one page
+- **Status:** Done · **Date:** 2026-12-05 · **Files:** `server/db/migrations/005_weekly_digest.sql`, `server/src/services/digests.js`, `server/src/services/workflow.js` (`deliverTask`), `server/src/routes/projects.js` (`PATCH /:id/client-emails`), `server/src/routes/digests.js`, `server/src/routes/public.js`, `server/src/jobs/weeklyDigest.js`, `api/jobs/weekly-digest.mjs`, `vercel.json` (`schedules`), `client/src/pages/Digest.jsx`, `client/src/pages/Projects.jsx`, `client/src/pages/manager/Review.jsx`, `server/tests/integration/digest.test.js`, `e2e/tests/pilot.spec.js`
+- **Decision:**
+  - Each project has a setting **Rating emails**: one email for each piece of work (as before), or **one email a week**, the default for new projects in the web app. The project's manager or HR can change it; the change is logged.
+  - On a weekly project, delivering work creates the one-time rating link as before but sends nothing, and the link lives 7 days longer (21 instead of 14) because it may wait a week for the email.
+  - Every Monday at 9 am (India time), Vercel Schedules runs a private function (`api/jobs/weekly-digest.mjs`, no public URL) that groups every waiting link by client and sends each client **one** email listing the week's work. Its link (signed for the purpose `digest`) opens a page where each piece has its own stars. Each rating is sent through that piece's own one-time link, so the locks, the blind rule and every check of a single rating apply unchanged. The client can rate some now and the rest later.
+  - HR has a **Send weekly emails now** button (for a demo, or after a holiday). Running twice is safe: a link joins a digest only while it has none and was never sent, and a digest is emailed only while it is unsent. A failed email stays unsent and is tried again on the next run. A link on an "each" project whose email failed is also picked up, so the weekly run doubles as a retry.
+  - Work sent in a digest gets no separate reminder: next week's digest is the reminder. Erasing a client also wipes their name and email from digests.
+- **Why:** The whole product depends on clients answering. A client who receives ten separate emails in a week answers the first two and ignores the rest. One email a week, read in a minute, asks much less. It is the "weekly digest email" proposed in the product brief (section 6).
+- **Instead of:** A daily digest (still many emails for a busy client); putting all the week's ratings behind one combined token (a new rating path to secure and test, when the per-piece links already do it); a `CRON_SECRET`-protected public route (a private function target has no URL to guess and no secret to manage).
+- **Trade-off accepted:** On a weekly project the client rates up to a week later, so memory of the work is a little older. Vercel Schedules is in beta: if a Monday run fails, HR's button sends the same emails, and the run after picks up anything left. Whether one email a week really raises the answer rate is unproven until the pilot measures it.
 
 ## Known gaps (left on purpose for now)
 
@@ -711,12 +732,15 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 | Lock is enforced by our code only (D-13) | A database admin can still edit | Fixed for everyone except the table owner (D-73); fully: hashed records |
 | Changes to immutable fields are silently ignored | A mistake gives no warning | Fixed: the database refuses them with an error (D-73) |
 | Rate-limit counters are per server (D-43) | Limits weaker with several servers | Open: shared store when scaling |
-| Sign-up email not verified (D-44) | Fake companies | Open |
+| Sign-up email not verified (D-44) | Fake companies | Fixed (D-86) |
 | Supabase free projects pause after a week without use (D-72) | The API can't connect until the project is restored in the dashboard | Open: a paid plan, or any activity once a week |
 | Tasks rated in one sitting may not be independent (D-71) | Many small tasks from one sprint count as many separate judgements, so a card could appear too early | Open: count per deliverable, or group tasks by sprint in the z-score |
-| Client contact could be a friend's email (D-46) | A manager rates through someone he knows | Open: domain checks, HR review of contacts |
+| Client contact could be a friend's email (D-46) | A manager rates through someone he knows | Partly fixed: own domain refused, personal and manager-chosen contacts flagged for HR (D-85) |
 | Forwarded rating links (D-42) | Someone other than the client rates | Open |
-| No data-deletion process (D-59) | Privacy requests | Open |
+| No data-deletion process (D-59) | Privacy requests | Fixed (D-86) |
+| Managers retype their task list into FairView | They stop using it after a week | Fixed: CSV and Jira export import (D-87); a live Jira sync is still open |
+| One rating email per piece of work | Busy clients stop answering | Fixed: weekly digest (D-88); whether it raises answers is for the pilot to show |
+| Reminders run only when someone runs the script | No reminders online | Open: weekly digest work needs none (D-88); "each" projects still do |
 | Tone check misses much workplace criticism (D-77) | "Criticism with high stars" is rarely shown | Open: retrain on real workplace comments from a pilot company |
 
 ## Planned (from the synopsis)

@@ -1,5 +1,6 @@
 // Sends ONE reminder for each rating link that has not been used after a few days
-// (REMINDER_AFTER_DAYS, default 3). Run it once a day, for example with cron:
+// (REMINDER_AFTER_DAYS, default 3). Work sent in a weekly digest gets no reminder of its own:
+// the next digest is the reminder (D-88). Run it once a day, for example with cron:
 //   0 10 * * *  cd /path/to/server && npm run reminders
 const { reminderAfterDays, databaseUrl, databaseSsl } = require('../config/env');
 const db = require('../db');
@@ -9,7 +10,7 @@ async function main() {
   db.connect(databaseUrl, databaseSsl);
   const due = await db.query(
     `select id from rating_links
-     where used_at is null and revoked_at is null and reminded_at is null
+     where used_at is null and revoked_at is null and reminded_at is null and digest_id is null
        and expires_at > now() and sent_at < now() - make_interval(days => $1)`,
     [reminderAfterDays]
   );

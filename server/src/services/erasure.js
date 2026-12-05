@@ -104,6 +104,10 @@ async function eraseClient(req, email) {
        where org_id = $1 and client_email = $2 returning id`,
       [req.user.org, email, ERASED_CLIENT, placeholder]
     );
+    await t.query(
+      'update rating_digests set client_name = $3, client_email = $4 where org_id = $1 and client_email = $2',
+      [req.user.org, email, ERASED_CLIENT, placeholder]
+    );
     const ratings = await t.query(
       'update client_ratings set client_name = $3, client_email = $4 where org_id = $1 and client_email = $2 returning id',
       [req.user.org, email, ERASED_CLIENT, placeholder]

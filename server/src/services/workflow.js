@@ -65,23 +65,27 @@ async function rateAsManager(req, taskId, { score, comment }) {
 // 2. Deliver: the work goes to the client and a one-time rating link is created.
 //    The email is sent only after everything is saved.
 async function deliverTask(req, taskId) {
-  const { task, link } = await db.tx(async (t) => {
+  const { task, link, weekly } = await db.tx(async (t) => {
     const current = await loadOwnTask(t, req, taskId);
     if (current.status === 'delivered') throw httpError(409, 'This work is already delivered.');
     if (current.status !== 'submitted') throw httpError(409, 'The work has not been submitted yet.');
     if (!(await exists(t, 'select 1 from manager_ratings where task_id = $1', [current.id]))) {
       throw httpError(409, 'Rate this work before delivering it. You rate first, then the client.');
     }
-    const expiresAt = new Date(Date.now() + ratingLinkDays * DAY);
+    // A 'weekly' project's link waits up to a week for the digest email (D-88), so it gets a week more.
+    const weekly = (await t.one('select client_emails from projects where id = $1', [current.project_id])).client_emails === 'weekly';
+    const expiresAt = new Date(Date.now() + (ratingLinkDays + (weekly ? 7 : 0)) * DAY);
     const { link: newLink, project } = await createLink(t, req, current, expiresAt);
     const updated = await t.one(
       `update tasks set status = 'delivered', delivered_at = now(), rating_window_ends_at = $2
        where id = $1 returning *`,
       [current.id, expiresAt]
     );
-    await auditBy(req, { action: 'task.deliver', entity: 'Task', entityId: current.id, detail: `Rating link sent to ${project.client_email}` }, t);
-    return { task: updated, link: newLink };
+    const detail = weekly ? `Rating link waits for the weekly email to ${project.client_email}` : `Rating link sent to ${project.client_email}`;
+    await auditBy(req, { action: 'task.deliver', entity: 'Task', entityId: current.id, detail }, t);
+    return { task: updated, link: newLink, weekly };
   });
+  if (weekly) return { task: rows.task(task), emailSent: false, waitingForDigest: true };
   const emailSent = await emails.sendRatingLink(link.id, 'request');
   return { task: rows.task(task), emailSent };
 }

@@ -57,6 +57,8 @@ test('manager creates a project and gives a piece of work to Priya', async ({ pa
   await dialog.getByLabel('Project name').fill(PROJECT);
   await dialog.getByLabel('Name', { exact: true }).fill('Erin Client');
   await dialog.getByLabel('Email', { exact: true }).fill(CLIENT_EMAIL);
+  // This loop checks the email that goes out the moment work is delivered (weekly: pilot.spec.js).
+  await dialog.getByLabel('Rating emails').selectOption('each');
   await dialog.getByRole('button', { name: 'Create project' }).click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 
