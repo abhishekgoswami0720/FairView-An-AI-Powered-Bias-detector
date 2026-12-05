@@ -25,6 +25,7 @@ app.use('/api/gap-cards', require('./routes/gapCards'));
 app.use('/api/insights', require('./routes/insights'));
 app.use('/api/privacy', require('./routes/privacy'));
 app.use('/api/digests', require('./routes/digests'));
+app.use('/api/jobs', require('./routes/jobs'));
 if (devOutbox) app.use('/api/dev', require('./routes/dev'));
 
 app.use((req, res) => res.status(404).json({ error: 'Not found.' }));

@@ -6,3 +6,4 @@ process.env.AUTO_ANALYSIS = 'false';  // tests run the analysis themselves when 
 process.env.APP_URL = 'http://app.test';
 delete process.env.SMTP_URL;          // emails go to the in-memory outbox
 delete process.env.ML_URL;
+process.env.CRON_SECRET = 'test-cron-secret-1234'; // what Vercel Cron Jobs would send (D-88)

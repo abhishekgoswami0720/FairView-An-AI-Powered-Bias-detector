@@ -41,7 +41,7 @@ In one line: **people use the React app, the app calls the API, the API checks e
 | `server/`: `npm test` | Jest → `tests/setup/globalSetup.js` | Starts a throw-away PostgreSQL, runs the tests (section 14) |
 | `ml/`: `uvicorn app.main:app --port 8000` | `app/main.py` | Starts the ML service on port 8000; builds or loads the tone model in the background |
 | Vercel (online, D-80) | `api/index.js` | Every request to `/api/*` runs the Express app in a serverless function (connects and migrates once per instance); everything else is the built React app |
-| Vercel Schedules, Mondays 9 am India time (online, D-88) | `api/jobs/weekly-digest.mjs` → `server/src/jobs/weeklyDigest.js` | A private function (no URL): connects, migrates, `digests.sendDueDigests()` |
+| Vercel Cron Job, Mondays 03:30 UTC = 9 am India time (online, D-88) | `vercel.json` `crons` → `GET /api/jobs/weekly-digest` (`api/index.js`) | With the `CRON_SECRET` Bearer token: `routes/jobs.js` → `digests.sendDueDigests()`; otherwise 404 |
 | Vercel ML project (online, D-80) | `ml/api/index.py`, `ml/vercel.json` | The build trains the tone model into `ml/.cache`; every request runs the FastAPI app |
 | `e2e/`: `npx playwright test` | `playwright.config.js` | Starts the ML service, `npm run demo` and the web app's dev server, then runs the browser tests (section 14) |
 | `ml/`: `python -m pytest` | `tests/*.py` | ML tests |
@@ -95,6 +95,7 @@ Express checks these from top to bottom for every request.
 | 14 | `/api/insights` → `routes/insights.js` | Employee record, manager team view, HR overview, audit log |
 | 14a | `/api/privacy` → `routes/privacy.js` | HR erases a person's or a client's name and email (D-86) |
 | 14b | `/api/digests` → `routes/digests.js` | HR sends the weekly client emails now (D-88) |
+| 14c | `/api/jobs` → `routes/jobs.js` | The weekly run, for Vercel Cron Jobs only (`CRON_SECRET`; else 404) (D-88) |
 | 15 | `/api/dev` → `routes/dev.js` | Only if `DEV_OUTBOX=true` and not production: the email outbox |
 | 16 | 404 handler | `Not found.` |
 | 17 | `errorHandler` | Every error from above ends here (section 10) |
@@ -334,7 +335,7 @@ POST /api/public/rate/:token { score, comment }
 ### The weekly client digest (D-88)
 
 ```
-Vercel Schedules (Mon 9 am IST) → api/jobs/weekly-digest.mjs → jobs/weeklyDigest.handler (handleSchedule)
+Vercel Cron Job (Mon 03:30 UTC) → GET /api/jobs/weekly-digest, Authorization: Bearer CRON_SECRET  (else 404)
 POST /api/digests/send  (HR, own company only)                → same function, audit 'digest.send_now'
 → digests.sendDueDigests({ orgId? })
     collect(): rating_links waiting = not sent, no digest, unused, not revoked, not expired
@@ -560,7 +561,7 @@ npm run reminders                                src/scripts/reminders.js  (run 
 → select rating_links: unused, not revoked, not reminded, not expired, sent > 3 days ago, not in a digest (D-88)
 → emails.sendRatingLink(link, 'reminder') for each → sets reminded_at
 
-npm run digest                                   src/jobs/weeklyDigest.js  (D-88; online it runs on Vercel Schedules)
+npm run digest                                   src/jobs/weeklyDigest.js  (D-88; online a Vercel Cron Job runs it)
 → db.connect(DATABASE_URL) → migrate() → digests.sendDueDigests() for every company → print counts
 ```
 
@@ -584,7 +585,7 @@ npm run digest                                   src/jobs/weeklyDigest.js  (D-88
 | `integration/tones.test.js` | The tone check with a fake ML service: 503 and failures never break the gap analysis, each comment is judged once, HR sees tones on the Gap Card, managers and employees never do |
 | `integration/timeouts.test.js` | A query slower than the time limit fails with 503 instead of hanging (D-76) |
 | `integration/taskImport.test.js` | CSV import (D-87): our template and a Jira export, all-or-nothing with line numbers, same file twice, a shared name, missing headers, who may import |
-| `integration/digest.test.js` | Weekly digest (D-88): nothing sent on delivery, one email per client, running twice sends nothing, rating each piece on the page, forged links, "each" projects untouched, a failed email retried, HR's send-now, company isolation, erasure |
+| `integration/digest.test.js` | Weekly digest (D-88): nothing sent on delivery, one email per client, running twice sends nothing, rating each piece on the page, forged links, "each" projects untouched, a failed email retried, HR's send-now, the cron route (secret or 404), company isolation, erasure |
 | `integration/loginLimit.test.js` | With rate limits on: 25 good logins pass, the 21st failed one is blocked (D-79) |
 
 **ML (`ml/`, pytest):** `test_analysis.py` (the method on small hand-made teams), `test_api.py` (validation and API key), `test_real_data.py` (the real ISU files join cleanly, the client view is the other judges' average, one row per performance, FairView ranks same-country pairs higher, models are tested on unseen judges), `test_tone.py` (`n't` becomes `not`, the disagree rule, 503 while loading, the real model on clear praise and criticism, input limits).

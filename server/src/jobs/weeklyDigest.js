@@ -1,7 +1,5 @@
-// The weekly client digest run (D-88). Vercel Schedules calls it every Monday morning through
-// api/jobs/weekly-digest.mjs, a private function with no public URL. Locally, or with any other
-// scheduler, run it with:  npm run digest
-const { handleSchedule } = require('@vercel/schedules');
+// The weekly client digest run (D-88), from the command line:  npm run digest
+// Online, Vercel Cron Jobs call GET /api/jobs/weekly-digest instead (routes/jobs.js).
 const db = require('../db');
 const { migrate } = require('../db/migrate');
 const { databaseUrl, databaseSsl } = require('../config/env');
@@ -26,13 +24,7 @@ async function run() {
   return digests.sendDueDigests();
 }
 
-// A run may be delivered more than once; sendDueDigests never sends the same work twice.
-const handler = handleSchedule(async (metadata) => {
-  const result = await run();
-  console.log(`Weekly digest ${metadata.executionId}: ${result.created} new, ${result.sent} sent, ${result.pending} still to send.`);
-});
-
-module.exports = { run, handler };
+module.exports = { run };
 
 if (require.main === module) {
   run()

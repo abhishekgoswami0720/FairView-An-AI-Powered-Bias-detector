@@ -117,6 +117,17 @@ describe('Weekly client digest', () => {
     expect(await db.sqlOne(`select * from audit_log where action = 'digest.send_now'`)).toBeTruthy();
   });
 
+  test('Vercel Cron Jobs start the weekly run with the secret; anyone else gets 404', async () => {
+    await deliver('Cron run');
+    expect((await api.public.get('/api/jobs/weekly-digest')).status).toBe(404);
+    expect((await api.public.get('/api/jobs/weekly-digest').set('Authorization', 'Bearer wrong')).status).toBe(404);
+    expect((await api.post(c.hr, '/api/jobs/weekly-digest')).status).toBe(404);
+    const res = await api.public.get('/api/jobs/weekly-digest').set('Authorization', 'Bearer test-cron-secret-1234').expect(200);
+    expect(res.body).toMatchObject({ created: 1, sent: 1, pending: 0 });
+    const again = await api.public.get('/api/jobs/weekly-digest').set('Authorization', 'Bearer test-cron-secret-1234').expect(200);
+    expect(again.body).toEqual({ created: 0, sent: 0, pending: 0 });
+  });
+
   test("one company's run never touches another company's work", async () => {
     const other = await makeCompany('Elsewhere');
     await api.patch(other.rahul, `/api/projects/${other.project._id}/client-emails`, { clientEmails: 'weekly' }).expect(200);

@@ -39,6 +39,8 @@ module.exports = {
   mailFrom: process.env.MAIL_FROM || 'FairView <no-reply@fairview.local>',
   // Shows sent emails at GET /api/dev/outbox. Never available in production.
   devOutbox: process.env.DEV_OUTBOX === 'true' && !isProduction,
+  // Vercel Cron Jobs send it as a Bearer token (D-88). Empty: the /api/jobs routes answer 404.
+  cronSecret: process.env.CRON_SECRET || '',
 
   // The Python ML service. Leave ML_URL empty to switch the gap analysis off.
   mlUrl: (process.env.ML_URL || '').replace(/\/$/, ''),
