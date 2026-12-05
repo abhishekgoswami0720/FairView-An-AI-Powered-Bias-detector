@@ -716,6 +716,7 @@ Abhishek asked for FairView to be built as a future market product, not only a c
   - Work sent in a digest gets no separate reminder: next week's digest is the reminder. Erasing a client also wipes their name and email from digests.
 - **Why:** The whole product depends on clients answering. A client who receives ten separate emails in a week answers the first two and ignores the rest. One email a week, read in a minute, asks much less. It is the "weekly digest email" proposed in the product brief (section 6).
 - **Instead of:** A daily digest (still many emails for a busy client); putting all the week's ratings behind one combined token (a new rating path to secure and test, when the per-piece links already do it); a `CRON_SECRET`-protected public route (a private function target has no URL to guess and no secret to manage).
+- **Dependencies:** `@vercel/schedules` 0.0.3 ships an old `zod` with a known security issue; `server/package.json` `overrides` lifts it to 4.6.7 or later, and `npm audit fix` updated `cross-spawn`. `npm audit --omit=dev` reports 0 problems.
 - **Trade-off accepted:** On a weekly project the client rates up to a week later, so memory of the work is a little older. Vercel Schedules is in beta: if a Monday run fails, HR's button sends the same emails, and the run after picks up anything left. Whether one email a week really raises the answer rate is unproven until the pilot measures it.
 
 ## Known gaps (left on purpose for now)

@@ -47,5 +47,8 @@
   "private": true,
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "zod": "^4.6.7"
   }
 }
