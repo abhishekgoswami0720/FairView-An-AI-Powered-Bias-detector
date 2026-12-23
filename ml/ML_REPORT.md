@@ -84,7 +84,7 @@ z = (mean gap of this employee − mean gap of the manager's other employees)
   - **Training set:** 65 judges, 606 pairs (71 same-country). **Test set:** 28 *other* judges, 272 pairs (41 same-country).
   - The split is **by judge**, never by pair, so a model can't succeed by memorising one judge's habits.
   - **5-fold cross-validation** with `GroupKFold` by judge.
-- **Automated tests:** 22 in [`tests/`](tests/), including checks on the real data (joins, leave-one-out panel, one row per performance, and that FairView ranks same-country pairs higher). They run on every push.
+- **Automated tests:** 28 in [`tests/`](tests/), including checks on the real data (joins, leave-one-out panel, one row per performance, and that FairView ranks same-country pairs higher). They run on every push.
 
 Reproduce everything (about 20 seconds):
 
