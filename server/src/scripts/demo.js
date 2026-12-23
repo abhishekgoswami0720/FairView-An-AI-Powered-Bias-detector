@@ -17,6 +17,7 @@ async function main() {
   process.env.DATABASE_SSL = 'off';
   process.env.JWT_SECRET ||= crypto.randomBytes(32).toString('hex');
   process.env.DEV_OUTBOX ??= 'true';
+  process.env.SMTP_URL = ''; // never send real email: it goes to the dev outbox (/dev/outbox)
 
   // Loaded only now, so they read the settings above.
   const db = require('../db');
