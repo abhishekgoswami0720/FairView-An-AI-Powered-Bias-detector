@@ -109,6 +109,43 @@ describe('Weekly client digest', () => {
     expect(await digests.sendDueDigests({ orgId: c.org._id })).toEqual({ created: 0, sent: 1, pending: 0 });
   });
 
+  test('two runs at the same moment send ONE email (D-89)', async () => {
+    await deliver('Same moment');
+    const mailer = require('../../src/services/mailer');
+    let started;
+    let finish;
+    const sending = new Promise((r) => { started = r; });
+    const spy = jest.spyOn(mailer, 'sendMail').mockImplementation(() => {
+      started();
+      return new Promise((r) => { finish = r; });
+    });
+    try {
+      const first = digests.sendDueDigests({ orgId: c.org._id });
+      await sending; // the first run is in the middle of its email
+      expect(await digests.sendDueDigests({ orgId: c.org._id })).toEqual({ created: 0, sent: 0, pending: 0 });
+      finish();
+      expect(await first).toEqual({ created: 1, sent: 1, pending: 0 });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('a digest whose run died while sending is taken over later, not lost (D-89)', async () => {
+    await deliver('Run died');
+    const mailer = require('../../src/services/mailer');
+    const spy = jest.spyOn(mailer, 'sendMail').mockRejectedValueOnce(new Error('SMTP down'));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    await digests.sendDueDigests({ orgId: c.org._id });
+    spy.mockRestore();
+    console.error.mockRestore();
+    const claim = (age) => db.sql(`update rating_digests set sending_at = now() - $2::interval where org_id = $1 and sent_at is null`, [c.org._id, age]);
+    await claim('1 minute');
+    expect(await digests.sendDueDigests({ orgId: c.org._id })).toEqual({ created: 0, sent: 0, pending: 0 });
+    await claim('11 minutes');
+    expect(await digests.sendDueDigests({ orgId: c.org._id })).toEqual({ created: 0, sent: 1, pending: 0 });
+  });
+
   test('HR can send the weekly emails now; others cannot', async () => {
     await deliver('Send now');
     expect((await api.post(c.rahul, '/api/digests/send')).status).toBe(403);

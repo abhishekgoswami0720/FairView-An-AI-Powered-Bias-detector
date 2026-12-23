@@ -344,6 +344,7 @@ POST /api/digests/send  (HR, own company only)                → same function,
                  update rating_links set digest_id ... where still waiting   (0 rows → another run took them: delete the digest)
                  audit 'digest.create' by 'weekly digest'
     every digest with sent_at empty (new, or failed before) → sendDigest():
+        claim it: sending_at = now()   (another run has it → skipped, D-89)
         mailer.sendMail(digestEmail()): the list of work + links.digestUrl(id)
         ok → digest.sent_at and its links' sent_at = now()   (fails → stays empty, tried next run)
 → { created, sent, pending }

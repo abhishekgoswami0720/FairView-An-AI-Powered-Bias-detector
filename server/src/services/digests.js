@@ -7,12 +7,16 @@
 // normal rating applies unchanged.
 //
 // Safe to run twice (a scheduler may repeat a run): a link joins a digest only while it has no
-// digest and was never sent, and a digest is emailed only while its sent_at is empty.
+// digest and was never sent, and a digest is emailed only by the run that claims it (sending_at).
 const db = require('../db');
 const audit = require('../utils/audit');
 const httpError = require('../utils/httpError');
 const mailer = require('./mailer');
 const links = require('./links');
+
+// A claim older than this belongs to a run that died before finishing, so another run may take
+// it over. Well above the 60 s a run can last on Vercel.
+const CLAIM_MINUTES = 10;
 
 const day = (date) => new Date(date).toDateString();
 
@@ -83,18 +87,29 @@ async function digestEmail(digestId) {
   };
 }
 
-// Emails one digest. Returns true if it went out; on failure sent_at stays empty and the next run retries.
+// Emails one digest. Returns 'sent', 'failed' (sent_at stays empty and the next run retries),
+// or 'taken' when another run is sending it at this moment (D-89).
 async function sendDigest(digestId) {
+  // Only one run can change sending_at from free to taken, so only one sends the email.
+  const claimed = await db.one(
+    `update rating_digests set sending_at = now()
+     where id = $1 and sent_at is null and (sending_at is null or sending_at < now() - make_interval(mins => $2))
+     returning id`,
+    [digestId, CLAIM_MINUTES]
+  );
+  if (!claimed) return 'taken';
   try {
     await mailer.sendMail(await digestEmail(digestId));
     await db.tx(async (t) => {
       await t.query('update rating_digests set sent_at = now() where id = $1', [digestId]);
       await t.query('update rating_links set sent_at = now() where digest_id = $1 and sent_at is null', [digestId]);
     });
-    return true;
+    return 'sent';
   } catch (err) {
     console.error(`Could not send digest ${digestId}:`, err.message);
-    return false;
+    // Give it back, so the next run can retry at once. If this fails too, the claim runs out.
+    await db.query('update rating_digests set sending_at = null where id = $1 and sent_at is null', [digestId]).catch(() => {});
+    return 'failed';
   }
 }
 
@@ -105,9 +120,9 @@ async function sendDueDigests({ orgId } = {}) {
     `select id from rating_digests where sent_at is null and expires_at > now() and ($1::uuid is null or org_id = $1) order by created_at`,
     [orgId || null]
   );
-  let sent = 0;
-  for (const d of unsent) if (await sendDigest(d.id)) sent += 1;
-  return { created: created.length, sent, pending: unsent.length - sent };
+  const count = { sent: 0, failed: 0, taken: 0 };
+  for (const d of unsent) count[await sendDigest(d.id)] += 1;
+  return { created: created.length, sent: count.sent, pending: count.failed };
 }
 
 // What the client sees on the digest page. Each item carries its own rating token.
