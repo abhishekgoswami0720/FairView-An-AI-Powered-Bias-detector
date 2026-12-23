@@ -32,11 +32,11 @@ async function loadOwnTask(t, req, taskId) {
 const exists = async (t, sql, params) => Boolean(await t.one(`select exists (${sql}) as yes`, params).then((r) => r.yes));
 
 async function createLink(t, req, task, expiresAt) {
-  const project = await t.one('select id, client_name, client_email from projects where id = $1', [task.project_id]);
+  const project = await t.one('select id, client_name, client_email, client_added_by_role from projects where id = $1', [task.project_id]);
   const link = await t.one(
-    `insert into rating_links (org_id, task_id, project_id, client_name, client_email, expires_at, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7) returning *`,
-    [task.org_id, task.id, project.id, project.client_name, project.client_email, expiresAt, req.user.id]
+    `insert into rating_links (org_id, task_id, project_id, client_name, client_email, client_added_by_role, expires_at, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+    [task.org_id, task.id, project.id, project.client_name, project.client_email, project.client_added_by_role, expiresAt, req.user.id]
   );
   return { link, project };
 }

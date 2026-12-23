@@ -59,8 +59,15 @@ async function erasePerson(req, userId) {
        where id = $1`,
       [user.id, ERASED_PERSON, personPlaceholder(user.id)]
     );
-    const auditEntries = await scrubAudit(t, req.user.org, [user.email], '[erased]');
-    return { auditEntries };
+    const emails = await scrubAudit(t, req.user.org, [user.email], '[erased]');
+    // "Assigned to <name>": only on this person's own tasks, because names are not unique.
+    const names = await t.query(
+      `update audit_log set detail = replace(detail, $3, $4)
+       where org_id = $1 and action = 'task.create' and strpos(detail, $3) > 0
+         and entity_id in (select id::text from tasks where org_id = $1 and employee_id = $2) returning id`,
+      [req.user.org, user.id, user.name, ERASED_PERSON]
+    );
+    return { auditEntries: emails + names.length };
   });
   await auditBy(req, { action: 'privacy.erase.person', entity: 'User', entityId: user.id, detail: `audit entries cleaned: ${result.auditEntries}` });
   return { erased: true, ...result };
@@ -112,7 +119,13 @@ async function eraseClient(req, email) {
       'update client_ratings set client_name = $3, client_email = $4 where org_id = $1 and client_email = $2 returning id',
       [req.user.org, email, ERASED_CLIENT, placeholder]
     );
-    const auditEntries = await scrubAudit(t, req.user.org, [email], '[erased]');
+    const details = await scrubAudit(t, req.user.org, [email], '[erased]');
+    // The client's own actions are logged under "client <email>" (workflow.submitClientRating).
+    const labels = await t.query(
+      'update audit_log set actor_label = $3 where org_id = $1 and actor_label = $2 returning id',
+      [req.user.org, `client ${email}`, ERASED_CLIENT]
+    );
+    const auditEntries = details + labels.length;
     return { projects: projects.length, links: links.length, ratings: ratings.length, auditEntries };
   });
   // The audit entry itself names no one.

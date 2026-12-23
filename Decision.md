@@ -104,6 +104,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-86 | Account and legal basics: password reset, email check, consent, privacy pages, erasure | Done |
 | D-87 | Import a project's work from a CSV file (our template or a Jira export), all or nothing | Done |
 | D-88 | Weekly client digest: one email a week, every piece rated on one page | Done |
+| D-89 | Review fixes: complete erasure, lasting client flags, no double weekly email | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -718,6 +719,16 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Instead of:** A daily digest (still many emails for a busy client); putting all the week's ratings behind one combined token (a new rating path to secure and test, when the per-piece links already do it); Vercel Schedules with a private function (tried first: the beta is not offered on this account yet, so the schedule never appeared; Cron Jobs are available on the free plan).
 - **Dependencies:** `npm audit fix` updated `cross-spawn` (a critical warning); `npm audit --omit=dev` reports 0 problems.
 - **Trade-off accepted:** On a weekly project the client rates up to a week later, so memory of the work is a little older. On the free plan a Cron Job may start any time within its hour, so the email can arrive up to an hour late. If a Monday run fails, HR's button sends the same emails, and the run after picks up anything left. The route is public, so it rests on `CRON_SECRET` staying secret (stored only in Vercel, never in the code). Whether one email a week really raises the answer rate is unproven until the pilot measures it.
+
+### D-89 · Review fixes: complete erasure, lasting client flags, no double weekly email
+- **Status:** Done · **Date:** 2026-12-23 · **Files:** `server/db/migrations/006_erasure_flags_digest.sql`, `server/src/services/erasure.js`, `server/src/services/views.js`, `server/src/services/workflow.js` (`createLink`), `server/src/services/digests.js` (`sendDigest`), `server/tests/integration/reviewFixes.test.js`, `erasure.test.js`, `digest.test.js` · Changes D-85, D-86, D-88
+- **Decision:**
+  - **Erasure** also cleans the client's email from the audit log's `actor_label` ("client olga@...") and the person's name from "Assigned to ..." lines. `actor_label` joins the few columns an erasure may change. The migration cleans what earlier erasures left behind.
+  - **Client flag:** who chose the contact (HR or the manager) is stored on each rating link when it is made, and Gap Cards read it from there. The migration fills it in for existing links.
+  - **Weekly email:** a run claims a digest (`sending_at`) before emailing it, so only one run can send it. A failed send gives the claim back; a claim older than 10 minutes counts as abandoned and can be taken over.
+- **Why:** A review of D-85 to D-88 reproduced four bugs. The Privacy page promised that details are replaced in every audit entry, and they were not. When HR replaced a doubtful contact, the warning on that contact's past ratings disappeared, just when HR needed it. HR's button during the Monday run sent the client the same email twice.
+- **Instead of:** Replacing the person's name in every audit line (names are not unique: erasing "Aman" would damage "Amanda"), so only lines about that person's own tasks change.
+- **Trade-off accepted:** If a run dies after the email went out but before that is saved, the client can still get it twice. The other choice, never retrying, could lose the email.
 
 ## Known gaps (left on purpose for now)
 

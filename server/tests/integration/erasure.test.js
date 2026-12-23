@@ -38,6 +38,35 @@ describe('Erasing a person', () => {
   });
 });
 
+describe('Nothing is left in the audit log (D-89)', () => {
+  test("a person's name goes from their own task lines, and nobody else's line changes", async () => {
+    const amanda = await makeUser(c.org, 'employee', 'Amanda');
+    const leaver = await makeUser(c.org, 'employee', 'Aman');
+    const { id: kept } = await workTo('assigned', { manager: c.rahul, employee: amanda, project: c.project });
+    const { id: cleaned } = await workTo('assigned', { manager: c.rahul, employee: leaver, project: c.project });
+    await api.patch(c.hr, `/api/users/${leaver._id}`, { active: false }).expect(200);
+    await api.post(c.hr, '/api/privacy/erase-person', { userId: String(leaver._id) }).expect(200);
+
+    const detail = async (id) => (await db.sqlOne(`select detail from audit_log where action = 'task.create' and entity_id = $1`, [id])).detail;
+    expect(await detail(cleaned)).toBe('Assigned to Erased person');
+    expect(await detail(kept)).toBe('Assigned to Amanda');
+  });
+
+  test("a client's email is nowhere in the audit log, including who did the action", async () => {
+    const email = 'nadia@gone.example';
+    const project = (await api.post(c.hr, '/api/projects', { name: 'Gone', managerId: String(c.sara._id), client: { name: 'Nadia', email } })).body;
+    const { id } = await workTo('client_rated', { manager: c.sara, employee: c.priya, project });
+    await api.patch(c.hr, `/api/projects/${project._id}/status`, { status: 'closed' }).expect(200);
+    await api.post(c.hr, '/api/privacy/erase-client', { email }).expect(200);
+
+    expect((await db.sqlOne(`select count(*) as n from audit_log a where to_jsonb(a)::text like '%' || $1 || '%'`, [email])).n).toBe(0);
+    const line = await db.sqlOne(
+      `select a.actor_label from audit_log a join client_ratings r on r.id::text = a.entity_id where r.task_id = $1`, [id]);
+    expect(line.actor_label).toBe('Erased client');
+    expect(JSON.stringify((await api.get(c.hr, '/api/insights/audit')).body)).not.toContain(email);
+  });
+});
+
 describe('Erasing a client', () => {
   test('refused while an active project still uses the contact', async () => {
     const res = await api.post(c.hr, '/api/privacy/erase-client', { email: c.project.client.email });

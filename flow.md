@@ -344,6 +344,7 @@ POST /api/digests/send  (HR, own company only)                → same function,
                  update rating_links set digest_id ... where still waiting   (0 rows → another run took them: delete the digest)
                  audit 'digest.create' by 'weekly digest'
     every digest with sent_at empty (new, or failed before) → sendDigest():
+        claim it: sending_at = now()   (another run has it → skipped, D-89)
         mailer.sendMail(digestEmail()): the list of work + links.digestUrl(id)
         ok → digest.sent_at and its links' sent_at = now()   (fails → stays empty, tried next run)
 → { created, sent, pending }
@@ -387,18 +388,20 @@ POST /api/privacy/erase-person { userId }  (HR)   routes/privacy.js → erasure.
 → not in my company 404 · myself 409 · already erased 409 · still active 409 (deactivate first)
 → transaction with set_config('fairview.erase', 'on', true):
     users: name 'Erased person', email erased-<id>@erased.invalid, password and every nonce null, erased_at
-    audit_log: the old email replaced by [erased] in every detail of the company
+    audit_log: the old email replaced by [erased] in every detail of the company; the name in the
+               'Assigned to ...' lines of this person's own tasks becomes 'Erased person' (D-89)
 → audit 'privacy.erase.person' (names no one)
 
 POST /api/privacy/client/preview { email }        projects, ratings and links that carry this email
 POST /api/privacy/erase-client { email }  (HR)    nothing found 404 · still the contact of an active project 409
 → same transaction flag: projects, rating_links (unused ones also revoked), client_ratings and audit_log get
-  'Erased client' and one placeholder email per client (so distinct-client counts stay right)
+  'Erased client' and one placeholder email per client (so distinct-client counts stay right);
+  audit_log.actor_label 'client <email>' becomes 'Erased client' (D-89)
 ```
 
-In the database (`004_account_basics.sql`): `lock_record()` and `keep_fixed()` allow an UPDATE only while
+In the database (`004_account_basics.sql`, `006_erasure_flags_digest.sql`): `lock_record()` and `keep_fixed()` allow an UPDATE only while
 `fairview.erase` is on, and then only of `erasable_columns(table)`: client_name, client_email (client_ratings,
-rating_links) and detail (audit_log). A score, a comment, a date, any DELETE or TRUNCATE is still refused.
+rating_links), detail and actor_label (audit_log). A score, a comment, a date, any DELETE or TRUNCATE is still refused.
 
 ## 9. Who sees which rating (`views.withRatings`)
 
