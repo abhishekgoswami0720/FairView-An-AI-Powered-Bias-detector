@@ -105,6 +105,7 @@ How code moves between files is explained in [flow.md](flow.md).
 | D-87 | Import a project's work from a CSV file (our template or a Jira export), all or nothing | Done |
 | D-88 | Weekly client digest: one email a week, every piece rated on one page | Done |
 | D-89 | Review fixes: complete erasure, lasting client flags, no double weekly email | Done |
+| D-90 | Designed emails: every email has an HTML version, with tappable stars in the rating email | Done |
 | PL-01 to PL-04 | Frontend, ML service, z-score, Isolation Forest | Done (D-51 to D-61) |
 | PL-05 | Sentiment check | Done as the tone check (D-77) |
 | P-01 to P-04 | Changes from the Problem and USP doc | P-01 to P-03 accepted, P-04 replaced by D-36 |
@@ -729,6 +730,14 @@ Abhishek asked for FairView to be built as a future market product, not only a c
 - **Why:** A review of D-85 to D-88 reproduced four bugs. The Privacy page promised that details are replaced in every audit entry, and they were not. When HR replaced a doubtful contact, the warning on that contact's past ratings disappeared, just when HR needed it. HR's button during the Monday run sent the client the same email twice.
 - **Instead of:** Replacing the person's name in every audit line (names are not unique: erasing "Aman" would damage "Amanda"), so only lines about that person's own tasks change.
 - **Trade-off accepted:** If a run dies after the email went out but before that is saved, the client can still get it twice. The other choice, never retrying, could lose the email.
+
+### D-90 · Designed emails: every email has an HTML version, with tappable stars in the rating email
+- **Status:** Done · **Date:** 2026-12-26 · **Files:** `server/src/services/emailLayout.js`, `server/src/services/emails.js`, `server/src/services/digests.js` (`digestEmail`), `server/src/services/mailer.js`, `client/public/email-logo.png`, `client/src/pages/Rate.jsx`, `server/tests/unit/emailDesign.test.js`, `digest.test.js`
+- **Decision:** Every email (rating request, reminder, weekly digest, invite, password reset, email check) is now sent as a designed HTML email **and** the same plain text as before. One layout in `emailLayout.js`: the FairView logo and name, a white card on the app's paper colour, a heading, a box of facts (work, project, built by), one coloured button, a green note for "this cannot be changed", and a footer saying why the person got the email with a link to the Privacy page. The rating email has **five tappable stars**: each opens the rating page with that score already picked (`?score=1..5`), and the client still presses Send there.
+- **Why:** The client is the person who gains least from FairView, and a plain-text email with a bare link looks like spam or a phishing mail; it is easy to ignore. A clear card with the work's name and one-tap stars asks less of them and looks like it comes from a real product.
+- **Instead of:** Submitting the rating straight from the star link (email security scanners open every link in a message, so they would rate the work by themselves, always with the first star); an email template library such as MJML (another build step for six emails); a logo as SVG (Gmail and Outlook don't show SVG, so the logo is a PNG and the name next to it is text, which shows even with images off).
+- **Safety:** Every name, title and comment in an email was typed by someone, so `esc()` escapes all of it before it reaches the HTML. Tests put `<script>` into a work title and check it arrives as text.
+- **Trade-off accepted:** Email apps differ: tables and inline styles only, no web fonts in most apps (it falls back to Segoe UI or Roboto), and Gmail's dark mode may recolour it. The plain-text part stays for people who read mail as text.
 
 ## Known gaps (left on purpose for now)
 

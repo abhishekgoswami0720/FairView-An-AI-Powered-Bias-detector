@@ -4,6 +4,7 @@
 const db = require('../db');
 const { sendMail } = require('./mailer');
 const links = require('./links');
+const L = require('./emailLayout');
 
 const day = (date) => new Date(date).toDateString();
 
@@ -28,6 +29,24 @@ function ratingEmail({ kind, clientName, orgName, employeeName, taskTitle, proje
       '',
       'FairView',
     ].join('\n'),
+    html: L.layout({
+      preheader: reminder ? `Still time to rate ${employeeName}'s work. One tap, no account.` : `Rate ${employeeName}'s work in 10 seconds. One tap, no account.`,
+      kicker: reminder ? `A reminder from ${orgName}` : `${orgName} delivered new work`,
+      heading: `How was "${taskTitle}"?`,
+      body: [
+        L.p(`Hi ${L.esc(clientName ? clientName.split(' ')[0] : 'there')},`),
+        L.p(reminder
+          ? `${L.esc(orgName)} delivered this work a few days ago and would still value your rating.`
+          : `${L.esc(orgName)} has delivered this work to you. How good was it?`),
+        L.facts([['Work', taskTitle], ['Project', projectName], ['Built by', employeeName]]),
+        L.p('<strong>Tap a star to rate it.</strong> No account needed.', 'margin-top:24px'),
+        L.starRow(url),
+        L.button('Rate this work', url),
+        L.note(`Your rating goes on ${L.esc(employeeName)}'s record and cannot be changed by anyone, including their manager.`),
+        L.p(`The link works once and expires on ${L.esc(day(expiresAt))}.`, `font-size:13px;color:${L.C.muted}`),
+      ].join(''),
+      footer: `You get this email because ${orgName} named you as the client for ${projectName}.`,
+    }),
   };
 }
 
@@ -86,6 +105,18 @@ async function sendInvite(userId, nonce, invitedByName) {
         '',
         'FairView',
       ].join('\n'),
+      html: L.layout({
+        preheader: `Choose your password to join ${user.org_name} on FairView.`,
+        kicker: `Invitation from ${invitedByName}`,
+        heading: `Join ${user.org_name} on FairView`,
+        body: [
+          L.p(`Hi ${L.esc(user.name)},`),
+          L.p(`${L.esc(invitedByName)} has added you to <strong>${L.esc(user.org_name)}</strong> as ${user.role === 'hr' ? 'an HR admin' : `a ${L.esc(user.role)}`}. Choose your password to get started.`),
+          L.button('Choose my password', links.inviteUrl(userId, nonce), L.C.mgr),
+          L.p(`This link works once and expires on ${L.esc(day(user.invite_expires_at))}.`, `font-size:13px;color:${L.C.muted}`),
+        ].join(''),
+        footer: `You get this email because ${invitedByName} invited this address to ${user.org_name} on FairView.`,
+      }),
     });
     return true;
   } catch (err) {
@@ -110,6 +141,19 @@ async function sendPasswordReset(user, nonce) {
         '',
         'FairView',
       ].join('\n'),
+      html: L.layout({
+        preheader: 'Choose a new password. The link works for one hour.',
+        kicker: 'Password reset',
+        heading: 'Reset your password',
+        body: [
+          L.p(`Hi ${L.esc(user.name)},`),
+          L.p('Someone asked to reset the password of your FairView account. If it was you, choose a new one here.'),
+          L.button('Choose a new password', links.resetUrl(user.id, nonce), L.C.mgr),
+          L.p('The link works once and expires in one hour.', `font-size:13px;color:${L.C.muted}`),
+          L.note('Didn\'t ask for this? Ignore this email. Your password stays the same.'),
+        ].join(''),
+        footer: 'You get this email because a password reset was asked for this FairView account.',
+      }),
     });
     return true;
   } catch (err) {
@@ -134,6 +178,18 @@ async function sendEmailCheck(user, nonce) {
         '',
         'FairView',
       ].join('\n'),
+      html: L.layout({
+        preheader: 'One click to confirm your email and start adding people and projects.',
+        kicker: 'Welcome to FairView',
+        heading: 'Confirm your email',
+        body: [
+          L.p(`Hi ${L.esc(user.name)},`),
+          L.p('Please confirm that this is your email address, so you can add people and projects.'),
+          L.button('Confirm my email', links.verifyUrl(user.id, nonce), L.C.mgr),
+          L.p('If you did not sign up for FairView, ignore this email.', `font-size:13px;color:${L.C.muted}`),
+        ].join(''),
+        footer: 'You get this email because this address was used to sign a company up on FairView.',
+      }),
     });
     return true;
   } catch (err) {

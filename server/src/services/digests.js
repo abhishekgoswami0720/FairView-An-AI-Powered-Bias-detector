@@ -13,6 +13,7 @@ const audit = require('../utils/audit');
 const httpError = require('../utils/httpError');
 const mailer = require('./mailer');
 const links = require('./links');
+const L = require('./emailLayout');
 
 // A claim older than this belongs to a run that died before finishing, so another run may take
 // it over. Well above the 60 s a run can last on Vercel.
@@ -84,6 +85,21 @@ async function digestEmail(digestId) {
       '',
       'FairView',
     ].join('\n'),
+    html: L.layout({
+      preheader: `${n} piece${n === 1 ? '' : 's'} of work to rate, all on one page. About a minute, no account.`,
+      kicker: `Your week with ${d.org_name}`,
+      heading: `${n} piece${n === 1 ? '' : 's'} of work delivered this week`,
+      body: [
+        L.p(`Hi ${L.esc(d.client_name ? d.client_name.split(' ')[0] : 'there')},`),
+        L.p(`This week ${L.esc(d.org_name)} delivered:`),
+        L.workList(items.map((i) => ({ title: i.title, project: i.project_name, by: i.employee_name }))),
+        L.p(`How good was each one? Rate ${n === 1 ? 'it' : 'them all'} on one page, 1 to 5 stars each. No account needed.`, 'margin-top:22px'),
+        L.button(n === 1 ? 'Rate this work' : `Rate all ${n}`, links.digestUrl(d.id)),
+        L.note('Each rating goes on that person\'s record and cannot be changed by anyone, including their manager.'),
+        L.p(`You can rate some now and the rest later. The page works until ${L.esc(day(d.expires_at))}.`, `font-size:13px;color:${L.C.muted}`),
+      ].join(''),
+      footer: `You get one email a week because ${d.org_name} named you as the client for their work.`,
+    }),
   };
 }
 

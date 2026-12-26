@@ -56,6 +56,10 @@ describe('Weekly client digest', () => {
     expect(result).toEqual({ created: 1, sent: 1, pending: 0 });
     const mail = emailsTo(c.project.client.email)[0];
     expect(mail.subject).toMatch(/delivered 2 pieces of work this week/);
+    // The designed version lists the same work and its button opens the same page (D-90).
+    expect(mail.html).toContain('Weekly A');
+    expect(mail.html).toContain('Rate all 2');
+    expect(mail.html).toContain(`href="${mail.text.match(/https?:\/\/\S+\/digest\/\S+/)[0]}"`);
     expect(mail.text).toMatch(/Weekly A \(Checkout\), by DigestcoPriya/);
     expect(mail.text).toMatch(/Weekly B \(Checkout\), by DigestcoAman/);
     expect(await digests.sendDueDigests({ orgId: c.org._id })).toEqual({ created: 0, sent: 0, pending: 0 });

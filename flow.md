@@ -114,7 +114,8 @@ There are no models: the tables, their rules and the lock live in the database (
 | | `accounts.js` | `db`, bcryptjs, jsonwebtoken, csv-parse, `links`, `emails` | `routes/orgs.js`, `auth.js`, `users.js`, `public.js` |
 | | `analysis.js` | `db`, `fetch` | `workflow.js`, `routes/gapCards.js`, `seed.js` |
 | | `views.js` | `db`, `db/rows` | `routes/tasks.js`, `projects.js`, `insights.js`, `gapCards.js` |
-| | `emails.js` → `mailer.js` | nodemailer (only with `SMTP_URL`), `links` | `workflow.js`, `accounts.js`, `reminders.js` |
+| | `emails.js` → `mailer.js` | nodemailer (only with `SMTP_URL`), `links`, `emailLayout.js` (the HTML version of every email, D-90) | `workflow.js`, `accounts.js`, `reminders.js` |
+| | `emailLayout.js` | `config/env` (`APP_URL` for the logo and Privacy link) | `emails.js`, `digests.js` |
 | | `links.js` | Node `crypto`, `config/env` | `emails.js`, `workflow.js`, `accounts.js`, `seed.js` |
 | Schema | `server/db/migrations/001_init.sql`: 9 tables, constraints, `lock_record` and `keep_fixed` triggers, row level security. `002_rating_tones.sql`: the tone check's results (D-77) | PostgreSQL | `db/migrate.js` |
 | Utils | `audit.js`, `httpError.js`, `sameId.js`, `validate.js` | `db` (audit only) | routes, services, middleware |
@@ -581,6 +582,7 @@ npm run digest                                   src/jobs/weeklyDigest.js  (D-88
 | --- | --- |
 | `integration/locks.test.js` | Inside PostgreSQL: update, delete and truncate on the 3 locked tables give FV001; fixed fields give FV002; scores outside 1-5, 3.5 stars and a second rating are refused |
 | `unit/links.test.js`, `unit/validate.test.js` | Signed links and input checks |
+| `unit/emailDesign.test.js` | Designed emails (D-90): typed text is escaped, each star opens the signed link with its score, the plain-text version stays, why-you-got-this footer |
 | `integration/accounts.test.js` | Sign-up, login, tokens, invites, CSV import, deactivation |
 | `integration/workflow.test.js` | The whole loop, blind rating, links (typos, two clicks, expiry, resend) and audit |
 | `integration/visibility.test.js` | Who sees what, company isolation, the lock through the API and the database |

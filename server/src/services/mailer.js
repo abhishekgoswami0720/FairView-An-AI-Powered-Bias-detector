@@ -13,13 +13,14 @@ function getTransport() {
   return transport;
 }
 
-async function sendMail({ to, subject, text }) {
+// html is optional: the designed version (D-90). text is always sent too.
+async function sendMail({ to, subject, text, html }) {
   const smtp = getTransport();
   if (smtp) {
-    await smtp.sendMail({ from: mailFrom, to, subject, text });
+    await smtp.sendMail({ from: mailFrom, to, subject, text, ...(html ? { html } : {}) });
     return 'smtp';
   }
-  outbox.unshift({ to, subject, text, at: new Date().toISOString() });
+  outbox.unshift({ to, subject, text, html, at: new Date().toISOString() });
   outbox.length = Math.min(outbox.length, OUTBOX_SIZE);
   if (!isTest) console.log(`\n--- email to ${to} ---\nSubject: ${subject}\n\n${text}\n---------------------\n`);
   return 'console';

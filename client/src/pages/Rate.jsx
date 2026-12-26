@@ -1,7 +1,7 @@
 // The client's page: opened from an email, no account, about 10 seconds.
 // Built for a phone first: one column, big stars, one button.
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { date, STAR_WORDS } from '../lib/format';
@@ -29,7 +29,11 @@ function Frame({ children }) {
 export default function Rate() {
   const { token } = useParams();
   const link = useApi(`/public/rate/${token}`);
-  const [score, setScore] = useState(0);
+  // A star tapped in the email arrives as ?score=1..5 and is picked here (D-90). Nothing is sent
+  // until the client presses Send, so a mail scanner opening the link can never rate.
+  const [params] = useSearchParams();
+  const fromEmail = Number(params.get('score'));
+  const [score, setScore] = useState(Number.isInteger(fromEmail) && fromEmail >= 1 && fromEmail <= 5 ? fromEmail : 0);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

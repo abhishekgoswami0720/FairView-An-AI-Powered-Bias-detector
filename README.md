@@ -237,7 +237,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 <br>
 
 ```bash
-cd server && npm test                                               # 178 tests, throw-away real PostgreSQL
+cd server && npm test                                               # 184 tests, throw-away real PostgreSQL
 cd ml && pip install -r requirements-dev.txt && python -m pytest    # 28 tests
 cd e2e && npm install && npx playwright install chromium && npx playwright test   # 12 browser tests of the whole loop
 cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
