@@ -7,15 +7,17 @@
 
 <p align="center">
   <a href="https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector/actions/workflows/ci.yml"><img src="https://github.com/abhishekgoswami0720/FairView-An-AI-Powered-Bias-detector/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/status-working_prototype-9a6412?labelColor=1b2430" alt="Status: working prototype">
+  <a href="https://fairview-ai.vercel.app"><img src="https://img.shields.io/badge/live-fairview--ai.vercel.app-0e8a72?labelColor=1b2430" alt="Live: fairview-ai.vercel.app"></a>
+  <img src="https://img.shields.io/badge/status-ready_for_a_pilot-9a6412?labelColor=1b2430" alt="Status: ready for a pilot">
   <img src="https://img.shields.io/badge/API-Node_22_%2B_Express_5-3d4fb8?labelColor=1b2430" alt="API: Node 22 and Express 5">
   <img src="https://img.shields.io/badge/ML-Python_%2B_FastAPI-0e8a72?labelColor=1b2430" alt="ML: Python and FastAPI">
   <img src="https://img.shields.io/badge/app-React_19-3d4fb8?labelColor=1b2430" alt="App: React 19">
 </p>
 
 <p align="center">
+  <a href="https://fairview-ai.vercel.app"><b>Live demo</b></a>&emsp;
   <a href="#how-it-works"><b>How it works</b></a>&emsp;
-  <a href="#try-it-in-three-terminals"><b>Try it</b></a>&emsp;
+  <a href="#run-it-on-your-computer"><b>Run it locally</b></a>&emsp;
   <a href="#does-the-detector-work"><b>Does it work?</b></a>&emsp;
   <a href="docs/PRODUCT_BRIEF.md"><b>Product brief</b></a>&emsp;
   <a href="Decision.md"><b>Every decision</b></a>
@@ -26,6 +28,9 @@
 In IT services, a client sees an engineer's work every two weeks. Once a year, one manager rates that engineer from memory, and nobody checks the rating.
 
 **FairView asks the client too.** When a client accepts a piece of work, they rate it with one tap. The manager has already rated the same work, before the client saw it. Both ratings are locked. When one manager keeps rating one person far below what clients see, HR gets a **Gap Card** with every rating behind it, before the calibration meeting, not after the resignation.
+
+> [!TIP]
+> **Try it live: [fairview-ai.vercel.app](https://fairview-ai.vercel.app)**. Log in as `hr@fairview.test`, `rahul@fairview.test` (manager) or `priya@fairview.test` (engineer), password `password123`. The demo company, Bluepeak Digital, already has two Gap Cards. The first visit after a quiet spell takes a few seconds while the server wakes up.
 
 <p align="center">
   <img src="docs/assets/showcase.png" alt="Left: HR's Gap Card for Rahul Verma and Priya Sharma. On the same 15 pieces of work, Rahul gives Priya 2.9 stars and clients give 4.4, with a chart of every rating. Right: a client rating a piece of work with five stars on a phone." width="100%">
@@ -89,7 +94,7 @@ flowchart LR
         <li><b>No account, no password.</b> One link in an email, opened on a phone.</li>
         <li><b>Five large stars.</b> The comment box appears only after a star is picked, and it's optional.</li>
         <li><b>The button says exactly what it sends:</b> <i>Send 5 stars – Excellent</i>.</li>
-        <li><b>The link is signed, works once and expires after 14 days.</b> Opened again, it says <i>Already rated</i>.</li>
+        <li><b>The link is signed, works once and expires after 14 days</b> (21 when it waits for the weekly email). Opened again, it says <i>Already rated</i>.</li>
         <li><b>Neither side sees the other's rating first.</b> The manager rated before the work reached the client, and can't see or change the client's rating.</li>
       </ul>
     </td>
@@ -127,10 +132,22 @@ flowchart LR
 - **The manager rates first.** He rates before the client has seen the work, and can't deliver without rating. So he can't adjust his rating after seeing the client's. *(D-37)*
 - **The engineer sees both ratings only when both are in**, so she can't ask a client for a better score after seeing a low one. *(D-45)*
 - **Client links are signed and work once.** At most 3 links per piece of work; sending a new one cancels the old one. *(D-42)*
+- **The client must be an outsider.** An email on the company's own domain is refused as a client. A free address (like Gmail), or a client the manager picked himself, is marked for HR on every rating. *(D-85)*
 - **Multi-step writes are all-or-nothing** (PostgreSQL transactions), and each company only ever sees its own data. *(D-72, D-41)*
 - **Rate limits, login timing guard and security headers** on the API. *(D-43)*
 
 Every choice, what it replaced and what we gave up for it is in [Decision.md](Decision.md). How a request moves through the code, file by file, is in [flow.md](flow.md).
+
+## Ready for a real team
+
+What a company needs before it can try FairView for a few sprints:
+
+| Feature | What it does | Why |
+| --- | --- | --- |
+| **Import work from a file** | The manager uploads a CSV, or a Jira *Export CSV* as it is, instead of typing every task again. If one line is wrong, nothing is added and every problem is listed with its line number. Uploading the same file twice adds nothing. *(D-87)* | A manager who has to type his task list twice stops after a week. |
+| **One email a week to the client** | Each project chooses: an email per piece of work, or one email every Monday with all the week's work, rated on one page. HR can also send it at once. Running twice never sends twice. *(D-88)* | A busy client answers one email a week; ten separate emails get ignored. |
+| **Account and legal basics** | Forgot password, email check at sign-up, agreeing to the terms, Privacy and Terms pages, and HR can erase a person's or a client's name and email without breaking the locked ratings. *(D-86, D-89)* | India's DPDP Act, and the first question any company's IT team asks. |
+| **A front page** | [fairview-ai.vercel.app](https://fairview-ai.vercel.app) says what FairView is before anyone logs in. *(D-82)* | So a link shared with a company makes sense on its own. |
 
 ## Does the detector work?
 
@@ -161,9 +178,9 @@ Asking clients is not new. Comparing the client's rating with the manager's, on 
 | **360 feedback in HR tools** ([Darwinbox](https://explore.darwinbox.com/resources/the-ultimate-guide-to-multi-stakeholder-feedback?hsLang=en), [Lattice](https://lattice.com/articles/what-is-360-degree-feedback), [Calamari](https://www.calamari.io/performance/external-feedback)) | Already inside the HR system, and can invite clients | Usually once a year, so memory again. Not tied to one piece of work. Nobody compares it with the manager's rating. |
 | **Client satisfaction surveys** (CSAT/NPS) | The account team already runs them | About the whole account, not one person. B2B NPS surveys get about 12.4% response on average ([CustomerGauge](https://customergauge.com/blog/nps-survey-response-rate)). |
 
-## Try it in three terminals
+## Run it on your computer
 
-You need **Node.js 22** (20 or newer works) and **Python 3.10+**. No database setup: `npm run demo` starts a throw-away PostgreSQL on your computer, with a demo company already in it. The first run downloads MongoDB (about 100 MB), and everything is deleted when you stop it.
+The quickest look is the [live demo](https://fairview-ai.vercel.app). To run your own copy, you need **Node.js 22** (20 or newer works) and **Python 3.10+**. No database setup: `npm run demo` starts a throw-away PostgreSQL on your computer, with a demo company already in it. Everything is deleted when you stop it.
 
 ```bash
 # Terminal 1: the ML service
@@ -209,7 +226,7 @@ npm run seed               # adds the demo company
 npm run dev
 ```
 
-Real emails: set `SMTP_URL` in `server/.env`. Without it, emails are printed in the terminal and shown on the *Dev outbox* page. Daily client reminders: run `npm run reminders` once a day (for example with cron).
+Real emails: set `SMTP_URL` in `server/.env`. Without it, emails are printed in the terminal and shown on the *Dev outbox* page. Weekly client emails: run `npm run digest` once a week (online, a Vercel Cron Job does it every Monday at 9 am India time). Client reminders for projects that email each piece: run `npm run reminders` once a day.
 
 More in each part's README: [server](server/README.md), [ml](ml/README.md), [client](client/README.md).
 </details>
@@ -222,7 +239,7 @@ More in each part's README: [server](server/README.md), [ml](ml/README.md), [cli
 ```bash
 cd server && npm test                                               # 178 tests, throw-away real PostgreSQL
 cd ml && pip install -r requirements-dev.txt && python -m pytest    # 28 tests
-cd e2e && npm install && npx playwright install chromium && npx playwright test   # 8 browser tests of the whole loop
+cd e2e && npm install && npx playwright install chromium && npx playwright test   # 12 browser tests of the whole loop
 cd ml && python -m research.evaluate                                # re-runs the evaluation on the real judging data
 ```
 
@@ -238,21 +255,22 @@ flowchart LR
     S --> D[("PostgreSQL<br/>on Supabase")]
     S -- "x-api-key" --> ML["ML service<br/>FastAPI: z-score,<br/>Isolation Forest,<br/>tone check"]
     S --> E["Email<br/>SMTP, or dev outbox"]
+    V["Vercel Cron Job<br/>Mondays 9 am IST"] -- "weekly client email" --> S
 
     classDef app fill:#e3e6f7,stroke:#3d4fb8,color:#1b2430
     classDef cli fill:#dcf1ec,stroke:#0e8a72,color:#1b2430
     classDef plain fill:#ffffff,stroke:#5b6573,color:#1b2430
     class W,S app
     class P cli
-    class D,ML,E plain
+    class D,ML,E,V plain
 ```
 
 | Folder | What it is |
 | --- | --- |
-| [`client/`](client/) | Web app for HR, managers and engineers, and the client's rating page |
-| [`server/`](server/) | API: workflow rules, locked ratings, signed links, invites, audit log, Gap Cards |
+| [`client/`](client/) | Front page, web app for HR, managers and engineers, and the client's rating and weekly pages |
+| [`server/`](server/) | API: workflow rules, locked ratings, signed links, invites, CSV import, weekly client email, privacy and erasure, audit log, Gap Cards |
 | [`ml/`](ml/) | Gap analysis service, real-data dataset (ISU judging scores), EDA notebook, trained-model benchmark and evaluation reports ([ML report](ml/ML_REPORT.md)) |
-| [`docs/`](docs/) | [Product brief](docs/PRODUCT_BRIEF.md), project synopsis, images |
+| [`docs/`](docs/) | [Product brief](docs/PRODUCT_BRIEF.md), [project report](docs/FairView_Project_Report.pdf), presentation, synopsis, images |
 
 ## Where this could go
 
@@ -261,7 +279,8 @@ flowchart LR
 
 1. **A pilot with one delivery team, for two sprints.** Do clients rate at least 4 in 10 pieces of work without being chased? If they don't, there is nothing to compare, and nothing else here matters. This is the next step.
 2. **Rate inside Jira.** When the client moves a story to *Done*, the rating appears right there, instead of in a separate email.
-3. **Check who gets which work.** A manager who gives his favourite the easy, visible work isn't caught today.
+3. **Let a reviewer be the second witness for big teams.** One client can rate the work of about 3 to 15 people. In a team of 100, the tech lead or tester who already checks each piece could give the second rating instead.
+4. **Check who gets which work.** A manager who gives his favourite the easy, visible work isn't caught today.
 
 If the pilot works, a yearly rating in client-facing work stops being one person's memory. Every piece of work carries two locked opinions, and a rating that disagrees with the clients has to be explained.
 
@@ -269,6 +288,7 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 
 - **A gap is not proof of bias.** The manager may know things the client doesn't, like missed deadlines. Cards are for HR to ask about, not to act on alone.
 - **Clients have to rate.** With too few client ratings there is nothing to compare.
+- **It fits small client-facing teams.** One client contact can rate the work of about 3 to 15 people. With 100 people on one account, the client would face hundreds of ratings a week, and usually never sees who built what.
 - **Who gets which work is not checked.**
 - **The detector is tested on real ratings from sport, not from a company.** Only a pilot can show how managers and clients behave.
 - **The project synopsis (October 2026) describes version 1**, where the client logs in and rates the whole project from 1 to 10. The code now asks for 1 to 5 stars per piece of work, through an email link ([Decision.md](Decision.md) D-34 onwards).
@@ -278,6 +298,8 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 
 | Document | What's in it |
 | --- | --- |
+| [Live app](https://fairview-ai.vercel.app) | The deployed web app and API, with the demo company |
+| [Project report (PDF)](docs/FairView_Project_Report.pdf) | The full mini project report, in plain language |
 | [Product brief](docs/PRODUCT_BRIEF.md) | The problem, the user, the market, what's built, the alternatives, a 30-second pitch and the assumption to test first |
 | [Decision.md](Decision.md) | Every design decision, why it was made, and what was given up for it |
 | [flow.md](flow.md) | How the code runs, from the first command to the reply |
@@ -291,6 +313,7 @@ If the pilot works, a yearly rating in client-facing work stops being one person
 
 <p align="center">
   <img src="client/public/favicon.svg" alt="" width="28"><br>
+  <a href="https://fairview-ai.vercel.app"><b>fairview-ai.vercel.app</b></a><br>
   Built by <a href="https://www.linkedin.com/in/abhishekgoswami0720/">Abhishek Goswami</a>, B.Tech CSE (AIML), GLA University.<br>
   <sub>Started as an AIML mini project (12515500018, Team ID 123). Being built into a product.</sub>
 </p>
